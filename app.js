@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-07';
+const APP_VERSION = '2026-12-08';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
 
@@ -1197,7 +1197,67 @@ Mi texto:
 ${text.trim()}
 """`;
 }
-function jParse(reply) {
+// Word-level diff between my text and the corrected one → list of {o, c} changes (used when the AI ignores the format).
+function jDiff(a, b) {
+  const tok = t => t.match(/[\p{L}\p{N}'’-]+|[^\s\p{L}\p{N}]/gu) || [];
+  const A = tok(a), B = tok(b), n = A.length, m = B.length;
+  if (!n || !m || n * m > 400000) return [];
+  const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const out = []; let i = 0, j = 0, cur = null;
+  const flush = () => {
+    if (!cur) return;
+    cur.after = A[i] || '';
+    if (cur.o.length === cur.c.length && cur.o.length > 1) cur.o.forEach((w, k) => out.push({ o: [w], c: [cur.c[k]], before: k ? cur.o[k - 1] : cur.before, after: cur.o[k + 1] || cur.after }));
+    else out.push(cur);
+    cur = null;
+  };
+  while (i < n || j < m) {
+    if (i < n && j < m && A[i] === B[j]) { flush(); i++; j++; continue; }
+    cur = cur || { o: [], c: [], before: A[i - 1] || '' };
+    if (j < m && (i >= n || L[i][j + 1] >= L[i + 1][j])) cur.c.push(B[j++]); else cur.o.push(A[i++]);
+  }
+  flush();
+  const join = t => t.join(' ').replace(/\s+([,.;:!?)»])/g, '$1').replace(/([(«'’])\s+/g, '$1');
+  return out.map(d => {
+    let o = join(d.o), c = join(d.c);
+    if (!o || !c) { o = join([d.before, ...d.o].filter(Boolean)); c = join([d.before, ...d.c].filter(Boolean)); }   // pure insertion/deletion: add the previous word as context
+    else if (o.length <= 3 && c.length <= 3 && /^[\p{L}]/u.test(d.after || '')) { o += ' ' + d.after; c += ' ' + d.after; }   // «la → le» says little: «la front → le front»
+    return { o, c };
+  }).filter(x => x.o !== x.c);
+}
+function jGuessType(o, c, hint) {
+  if (hint) { const k = jTypeKey(hint); if (k !== 'otros') return k; }
+  if (stripAccents(o.toLowerCase()) === stripAccents(c.toLowerCase())) return 'tildes';
+  if (/^[\p{P}\s]+$/u.test(o + c)) return 'puntuacion';
+  const strip = t => t.toLowerCase().replace(/(e|s|es|x)$/,'');
+  if (o.split(' ').length === c.split(' ').length && o.split(' ').every((w, i) => strip(w) === strip(c.split(' ')[i]))) return 'concordancia';
+  return 'otros';
+}
+function jParse(reply, original = '') {
+  const loose = jParseLoose(reply, original), strict = jParseStrict(reply);
+  if (!strict.ok) return loose;
+  if (!strict.errors.length && strict.corrected && original) strict.errors = loose.diffErrors(strict.corrected);
+  return strict;
+}
+function jParseLoose(reply, original) {
+  // the AI answered freely: first paragraph = corrected text, bullet points = explanations
+  const lines = reply.replace(/\r/g, '').split('\n').map(l => l.trim());
+  const isBullet = l => /^([-*•·]|\d+[.)])\s+/.test(l);
+  const bullets = lines.filter(isBullet).map(l => l.replace(/^([-*•·]|\d+[.)])\s+/, '').replace(/\*\*/g, ''));
+  const paras = reply.replace(/\r/g, '').split(/\n\s*\n/).map(p => p.trim()).filter(p => p && !p.split('\n').every(isBullet));
+  const corrected = (paras[0] || '').split('\n').filter(l => !isBullet(l)).join('\n').replace(/^[«"“]+|[»"”]+$/g, '').replace(/\*\*/g, '').trim();
+  const diffErrors = corr => jDiff(original, corr).map(x => {
+    const words = [...x.o.split(' '), ...x.c.split(' ')].filter(w => w.length > 2).map(w => w.toLowerCase());
+    const b = bullets.find(t => words.some(w => t.toLowerCase().includes(w))) || '';
+    const [title, ...rest] = b.split(':');
+    return { o: x.o, c: x.c, t: jGuessType(x.o, x.c, rest.length ? title : ''), e: b ? (rest.length ? rest.join(':').trim() : b) : '' };
+  });
+  const errors = original && corrected ? diffErrors(corrected) : [];
+  const comment = bullets.length ? bullets.join('\n') : paras.slice(1).join('\n\n');
+  return { corrected, comment, errors, ok: !!corrected, diffErrors };
+}
+function jParseStrict(reply) {
   const txt = reply.replace(/\r/g, '');
   const sec = name => {
     const re = new RegExp(`^[\\s>#*=_-]*${name}[\\s*=_:#-]*$`, 'im'), m = re.exec(txt); if (!m) return null;
@@ -1314,7 +1374,7 @@ RENDER.journal = function renderJournal() {
       ${e.corrected || errs.length ? `
         <div class="j-corrected"><div style="font-weight:800">✅ Corregido</div>
           ${e.corrected ? `<div class="j-read ok">${esc(e.corrected).replace(/\n/g, '<br>')}</div>` : ''}
-          ${e.comment ? `<div class="note"><span>💬</span><span>${esc(e.comment)}</span></div>` : ''}
+          ${e.comment ? `<div class="note"><span>💬</span><span>${esc(e.comment).replace(/\n/g, '<br>')}</span></div>` : ''}
           <div style="font-weight:800;margin-top:8px">Fallos (${errs.filter(x => !x.ignored).length})</div>
           ${errs.length ? errs.map((x, i) => `<div class="j-err ${x.ignored ? 'ign' : ''}">
               <div><mark class="ko">${esc(x.o)}</mark> → <mark class="ok">${esc(x.c)}</mark> <span class="chip j-type">${esc(jTypeLabel(x.t))}</span></div>
@@ -1357,8 +1417,9 @@ RENDER.journal = function renderJournal() {
   const cp = $('#j-copy', v); if (cp) cp.onclick = async () => toast(await copyText(jPrompt(e.text)) ? '📋 Copiado: pégalo en Claude' : 'No se pudo copiar: ábrelo en «Ver lo que se copia»');
   const ps = $('#j-paste', v); if (ps) ps.onclick = async () => { try { $('#j-reply', v).value = await navigator.clipboard.readText(); } catch { toast('El navegador no deja leer el portapapeles: mantén pulsado el cuadro y elige «Pegar»'); } };
   const ap = $('#j-apply', v); if (ap) ap.onclick = () => {
-    const r = jParse($('#j-reply', v).value || '');
-    if (!r.ok) return toast('No encuentro «=== CORREGIDO ===» ni «=== FALLOS ===» en la respuesta');
+    const raw = ($('#j-reply', v).value || '').trim(); if (!raw) return toast('Pega primero la respuesta de la IA');
+    const r = jParse(raw, e.text);
+    if (!r.ok) return toast('No he podido leer la respuesta: pega el texto completo de la IA');
     jSave(J.sel, { corrected: r.corrected || '', comment: r.comment || '', errors: r.errors, correctedFor: e.text, checked: Date.now() });
     toast(`✅ Corrección guardada · ${r.errors.length} fallos`); RENDER.journal();
   };
