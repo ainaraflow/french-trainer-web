@@ -348,3 +348,4 @@ button { transition: transform .08s, filter .08s; -webkit-tap-highlight-color: r
 .cal-d.sel { background: #f6f5fb; color: #24213b; box-shadow: 0 0 0 3px var(--primary); z-index: 1; }
 .cal-d.sel::after { background: #16815a; }
 .cal-d.sel.draft::after { background: #e5a00d; }
+.cal-d.mood { color: #24213b; }

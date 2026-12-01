@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-10';
+const APP_VERSION = '2026-12-11';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
 
@@ -1350,7 +1350,7 @@ function calendarHtml() {
   </div>`;
 }
 
-const MOODS = [[1, '😢', 'Muy triste', '#c9d6ff'], [2, '😕', 'Triste', '#dcd3f7'], [3, '😐', 'Normal', '#e9ebf0'], [4, '🙂', 'Contenta', '#cdf2df'], [5, '😄', 'Muy feliz', '#ffe48f']];
+const MOODS = [[1, '😢', 'Muy triste', '#d9c6fb'], [2, '😕', 'Triste', '#c4d4fd'], [3, '😐', 'Normal', '#c6ebf2'], [4, '🙂', 'Contenta', '#cdeec4'], [5, '😄', 'Muy feliz', '#93dfa6']];   // purple → blue → teal → green
 const moodOf = n => MOODS.find(m => m[0] === n);
 function seededShuffle(arr, seed) {           // deterministic shuffle so the 3 words of a day don't change on every render
   let x = crc32(String(seed)) || 1; const a = [...arr];
