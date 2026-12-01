@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-09';
+const APP_VERSION = '2026-12-10';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
 
@@ -1341,7 +1341,7 @@ function calendarHtml() {
     const iso = `${y}-${pad(m)}-${pad(d)}`, e = jEntry(iso);
     const md = e && e.mood ? moodOf(e.mood) : null, hasText = e && e.text;
     const cls = [hasText ? (e.corrected || (e.errors || []).length ? 'done' : 'draft') : '', md ? 'mood' : '', iso === today ? 'today' : '', iso === J.sel ? 'sel' : '', iso > today ? 'future' : ''].join(' ');
-    cells.push(`<button class="cal-d ${cls}" data-d="${iso}" ${iso > today ? 'disabled' : ''} ${md && iso !== J.sel ? `style="background:${md[3]}"` : ''} title="${md ? md[2] : ''}">${md ? `<span class="cal-e">${md[1]}</span>` : ''}${d}</button>`);
+    cells.push(`<button class="cal-d ${cls}" data-d="${iso}" ${iso > today ? 'disabled' : ''} ${md ? `style="background:${md[3]}"` : ''} title="${md ? md[2] : ''}">${md ? `<span class="cal-e">${md[1]}</span>` : ''}${d}</button>`);
   }
   return `<div class="cal">
     <div class="row between"><button class="btn btn-ghost small" data-mo="-1">‹</button><b>${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][m - 1]} ${y}</b><button class="btn btn-ghost small" data-mo="1">›</button></div>

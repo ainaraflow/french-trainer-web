@@ -310,7 +310,6 @@ button { transition: transform .08s, filter .08s; -webkit-tap-highlight-color: r
 .cal-d.done { background: #d4f5e6; color: #16815a; }
 .cal-d.draft { background: #fff0c7; color: #9a6b00; }
 .cal-d.today { box-shadow: inset 0 0 0 2px var(--primary); }
-.cal-d.sel { background: var(--primary); color: #fff; }
 .cal-d.future { opacity: .35; cursor: default; }
 .dot { display: inline-block; width: 10px; height: 10px; border-radius: 3px; vertical-align: middle; margin-right: 3px; }
 .dot.done { background: #d4f5e6; } .dot.draft { background: #fff0c7; }
@@ -343,7 +342,9 @@ button { transition: transform .08s, filter .08s; -webkit-tap-highlight-color: r
 .cal-d.done, .cal-d.draft { background: #f6f5fb; color: var(--muted); }
 .cal-d.done::after, .cal-d.draft::after { content: ''; position: absolute; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: #16815a; }
 .cal-d.draft::after { background: #e5a00d; }
-.cal-d.sel { background: var(--primary) !important; color: #fff; }
-.cal-d.sel::after { background: #fff; }
 .dot { border-radius: 50%; width: 8px; height: 8px; }
 .dot.done { background: #16815a; } .dot.draft { background: #e5a00d; }
+/* selected day: ring instead of purple fill, so the mood colour stays visible */
+.cal-d.sel { background: #f6f5fb; color: #24213b; box-shadow: 0 0 0 3px var(--primary); z-index: 1; }
+.cal-d.sel::after { background: #16815a; }
+.cal-d.sel.draft::after { background: #e5a00d; }
