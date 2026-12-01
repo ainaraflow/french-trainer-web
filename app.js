@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-06';
+const APP_VERSION = '2026-12-07';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
 
@@ -207,6 +207,7 @@ function normalizeState(raw) {
     defis: raw.defis && typeof raw.defis === 'object' ? raw.defis : {},
     deleted: raw.deleted && typeof raw.deleted === 'object' ? raw.deleted : {},
     social: Object.assign({ name: '', publish: false, friends: [], challenges: [], updated: 0 }, raw.social && typeof raw.social === 'object' ? raw.social : {}),
+    journal: { entries: raw.journal && raw.journal.entries && typeof raw.journal.entries === 'object' ? raw.journal.entries : {} },
   };
 }
 function initialState() { return normalizeState({ session_count: 0, cards: clone(window.SEED_CARDS || []), packs: ['base'] }); }
@@ -341,6 +342,7 @@ function activityByDay() {
   const days = {};
   state.cards.forEach(c => c.history.forEach(h => { days[h.date] = (days[h.date] || 0) + 1; }));
   Object.values(state.defis).forEach(list => list.forEach(d => { days[d] = (days[d] || 0) + 1; }));
+  Object.entries(state.journal.entries).forEach(([d, e]) => { if (e && !e.deleted && e.text) days[d] = (days[d] || 0) + 1; });
   return days;
 }
 function streakInfo() {
@@ -445,10 +447,12 @@ function showTab(name) {
   if (activeTab === 'sounds' && name !== 'sounds' && typeof stopSndMedia === 'function') stopSndMedia();
   activeTab = name;
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  $('#go-settings').classList.toggle('on', name === 'data');
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
   RENDER[name]();
   window.scrollTo({ top: 0 });
 }
+$('#go-settings').addEventListener('click', () => showTab('data'));
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
 function updateHeader() { $('#header-pill').textContent = `${state.cards.length} tarjetas · 🔥 ${streakInfo().current}`; }
 const statTile = (label, num, color) =>
@@ -1148,6 +1152,222 @@ RENDER.sounds = function renderSounds() {
   on('#i-me', () => { if (SN.audioUrl) new Audio(SN.audioUrl).play().catch(() => {}); });
 };
 
+// ------------------------------------------------------------------ DIARY (write → copy prompt to an AI → paste the correction back → recurring mistakes)
+const J_TYPES = [
+  ['tildes', 'Tildes y acentos', /tilde|acento|accent/],
+  ['ortografia', 'Ortografía', /ortograf|orthograph|spelling/],
+  ['concordancia', 'Concordancia (género / número)', /concord|accord|genero|numero|agreement/],
+  ['verbos', 'Verbos y tiempos', /verb|tiempo|conjug|temps|modo|subjun|particip/],
+  ['preposiciones', 'Preposiciones', /preposic|prepos/],
+  ['articulos', 'Artículos y partitivos', /articul|partitiv|article/],
+  ['pronombres', 'Pronombres', /pronom/],
+  ['vocabulario', 'Vocabulario', /vocab|palabra|lexic|falso amigo|faux ami/],
+  ['natural', 'Expresión poco natural', /natural|expresion|idiom|estilo|registro|calco/],
+  ['orden', 'Orden de palabras', /orden|ordre|order/],
+  ['puntuacion', 'Puntuación', /puntuac|ponctu/],
+  ['otros', 'Otros', /.*/],
+];
+const jTypeKey = raw => { const t = stripAccents(normalize(raw || '')); return (J_TYPES.find(([, , re]) => re.test(t)) || J_TYPES[J_TYPES.length - 1])[0]; };
+const jTypeLabel = k => (J_TYPES.find(x => x[0] === k) || J_TYPES[J_TYPES.length - 1])[1];
+const J = { month: null, sel: null, editing: false, pasteOpen: false, recOpen: null };
+const jEntries = () => state.journal.entries;
+const jEntry = d => { const e = jEntries()[d]; return e && !e.deleted ? e : null; };
+const dayBefore = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return isoOf(d); };
+const longDate = iso => { const d = new Date(iso + 'T12:00:00'); return `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][d.getDay()]} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`; };
+const wordCount = t => (t.trim().match(/[\p{L}\p{N}'’-]+/gu) || []).length;
+function jSave(d, patch) { const e = Object.assign({}, jEntries()[d] || {}, patch, { updated: Date.now() }); delete e.deleted; jEntries()[d] = e; save(); }
+function jPrompt(text) {
+  return `Soy hispanohablante y estoy aprendiendo francés (nivel B1–B2). Corrige este texto de mi diario.
+
+Responde EXACTAMENTE con este formato, sin nada antes ni después:
+
+=== CORREGIDO ===
+(el texto completo corregido, que suene natural en francés)
+
+=== FALLOS ===
+(una línea por fallo, con este formato: original | corrección | tipo | explicación breve en español)
+(tipo debe ser uno de: tildes, ortografía, concordancia, verbos, preposiciones, artículos, pronombres, vocabulario, expresión natural, orden, puntuación, otros)
+(en "original" pon solo el fragmento que está mal, copiado tal cual de mi texto)
+
+=== COMENTARIO ===
+(dos o tres frases en español: qué hago bien y en qué debería fijarme)
+
+Mi texto:
+"""
+${text.trim()}
+"""`;
+}
+function jParse(reply) {
+  const txt = reply.replace(/\r/g, '');
+  const sec = name => {
+    const re = new RegExp(`^[\\s>#*=_-]*${name}[\\s*=_:#-]*$`, 'im'), m = re.exec(txt); if (!m) return null;
+    const rest = txt.slice(m.index + m[0].length), next = /^[\s>#*=_-]*(CORREGIDO|FALLOS|COMENTARIO)[\s*=_:#-]*$/im.exec(rest);
+    return (next ? rest.slice(0, next.index) : rest).trim();
+  };
+  const corrected = sec('CORREGIDO'), fallos = sec('FALLOS'), comment = sec('COMENTARIO');
+  const errors = [];
+  (fallos || '').split('\n').forEach(line => {
+    let l = line.trim().replace(/^[-*•\d.)\s]+/, '').replace(/^\||\|$/g, '').trim();
+    if (!l.includes('|') || /^[\s|:-]+$/.test(l)) return;
+    const parts = l.split('|').map(x => x.trim()), unq = x => (x || '').replace(/^[«"“*]+|[»"”*]+$/g, '').trim();
+    const o = unq(parts[0]), c = unq(parts[1]), t = parts[2], e = parts.slice(3).map(x => x.replace(/^\*+|\*+$/g, ''));
+    if (!o || /^original$/i.test(o)) return;
+    errors.push({ o, c: c || '', t: jTypeKey(t), e: e.join(' | ') });
+  });
+  return { corrected, comment, errors, ok: !!(corrected || errors.length) };
+}
+function jHighlight(text, errors) {
+  // mark each "original" fragment once, in order, without overlapping
+  const spans = [];
+  errors.filter(x => !x.ignored && x.o).forEach(x => {
+    let from = 0, i;
+    while ((i = text.toLowerCase().indexOf(x.o.toLowerCase(), from)) >= 0) {
+      if (!spans.some(s => i < s.end && i + x.o.length > s.start)) { spans.push({ start: i, end: i + x.o.length }); break; }
+      from = i + 1;
+    }
+  });
+  spans.sort((a, b) => a.start - b.start);
+  let out = '', pos = 0;
+  spans.forEach(s => { out += esc(text.slice(pos, s.start)) + `<mark class="ko">${esc(text.slice(s.start, s.end))}</mark>`; pos = s.end; });
+  return (out + esc(text.slice(pos))).replace(/\n/g, '<br>');
+}
+function jRecurring() {
+  const by = {};
+  Object.entries(jEntries()).forEach(([d, e]) => {
+    if (!e || e.deleted) return;
+    (e.errors || []).forEach((x, i) => {
+      if (x.ignored) return;
+      const g = by[x.t] = by[x.t] || { n: 0, items: {} }; g.n++;
+      const k = normalize(x.o) + '→' + normalize(x.c);
+      const it = g.items[k] = g.items[k] || { o: x.o, c: x.c, e: x.e, n: 0, dates: [], ref: [d, i] }; it.n++; it.dates.push(d);
+    });
+  });
+  return Object.entries(by).map(([t, g]) => ({ t, n: g.n, items: Object.values(g.items).sort((a, b) => b.n - a.n || b.dates[b.dates.length - 1].localeCompare(a.dates[a.dates.length - 1])) })).sort((a, b) => b.n - a.n);
+}
+function jMakeCard(x, text, all = []) {
+  // use the whole sentence as context when we can find it: «Corrige: …» → corrected sentence
+  const sent = (text || '').split(/(?<=[.!?…])\s+|\n+/).find(t => t.toLowerCase().includes(x.o.toLowerCase()));
+  let es = `Corrige: « ${x.o} »`, fr = x.c;
+  if (sent && sent.length <= 220) {
+    // apply every correction of this entry that falls in the sentence, so the answer has no leftover mistakes
+    fr = sent;
+    [x, ...all.filter(y => y !== x && !y.ignored && y.o && y.c)].forEach(y => { const i = fr.toLowerCase().indexOf(y.o.toLowerCase()); if (i >= 0) fr = fr.slice(0, i) + y.c + fr.slice(i + y.o.length); });
+    es = `Corrige: « ${sent.trim()} »`; fr = fr.trim();
+  }
+  if (state.cards.some(c => c.es === es)) return toast('Esa tarjeta ya existe');
+  addCard({ es, fr, note: x.e ? `${x.o} → ${x.c}: ${x.e}` : `${x.o} → ${x.c}`, topic: 'Diario · mis fallos', source: 'diary' });
+  toast('➕ Tarjeta creada en «Diario · mis fallos»');
+}
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; }
+  catch { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); let ok = false; try { ok = document.execCommand('copy'); } catch {} ta.remove(); return ok; }
+}
+function jStreak() { const d = new Date(); if (!jEntry(isoOf(d))) d.setDate(d.getDate() - 1); let n = 0; while (jEntry(isoOf(d))) { n++; d.setDate(d.getDate() - 1); } return n; }
+function calendarHtml() {
+  const [y, m] = J.month.split('-').map(Number), first = new Date(y, m - 1, 1, 12), today = todayIso();
+  const lead = (first.getDay() + 6) % 7, days = new Date(y, m, 0).getDate(), cells = [];
+  for (let i = 0; i < lead; i++) cells.push('<span></span>');
+  for (let d = 1; d <= days; d++) {
+    const iso = `${y}-${pad(m)}-${pad(d)}`, e = jEntry(iso);
+    const cls = [e ? (e.corrected || (e.errors || []).length ? 'done' : 'draft') : '', iso === today ? 'today' : '', iso === J.sel ? 'sel' : '', iso > today ? 'future' : ''].join(' ');
+    cells.push(`<button class="cal-d ${cls}" data-d="${iso}" ${iso > today ? 'disabled' : ''}>${d}</button>`);
+  }
+  return `<div class="cal">
+    <div class="row between"><button class="btn btn-ghost small" data-mo="-1">‹</button><b>${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][m - 1]} ${y}</b><button class="btn btn-ghost small" data-mo="1">›</button></div>
+    <div class="cal-grid">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<span class="cal-h">${x}</span>`).join('')}${cells.join('')}</div>
+    <div class="muted small row" style="gap:12px"><span><i class="dot done"></i> corregida</span><span><i class="dot draft"></i> sin corregir</span></div>
+  </div>`;
+}
+RENDER.journal = function renderJournal() {
+  updateHeader();
+  const v = $('#view-journal'), today = todayIso();
+  if (!J.sel) J.sel = today;
+  if (!J.month) J.month = J.sel.slice(0, 7);
+  const e = jEntry(J.sel), editing = J.editing || !e;
+  const written = Object.values(jEntries()).filter(x => x && !x.deleted).length;
+  const stale = e && e.correctedFor && e.correctedFor !== e.text;
+  const errs = e ? (e.errors || []) : [];
+  const rec = jRecurring();
+  let entryHtml;
+  if (editing) {
+    entryHtml = `
+      <div style="font-weight:800">${J.sel === today ? 'Hoy' : esc(longDate(J.sel))} · ¿Qué hiciste ${J.sel === today ? 'ayer' : `el ${esc(longDate(dayBefore(J.sel)))}`}?</div>
+      <textarea class="field j-text" id="j-text" rows="9" lang="fr" spellcheck="true" autocorrect="off" autocapitalize="sentences" placeholder="Hier, je me suis levée à…">${esc(e ? e.text : '')}</textarea>
+      <div class="accent-keys">${['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ', '«', '»'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
+      <div class="row between"><span class="muted small" id="j-wc">${wordCount(e ? e.text : '')} palabras</span>
+        <span class="row">${e ? '<button class="btn btn-ghost" id="j-cancel">Cancelar</button>' : ''}<button class="btn btn-grad" id="j-save">💾 Guardar</button></span></div>
+      <div class="muted small">💡 Pon el teclado en francés para que el corrector ortográfico del móvil subraye las faltas.</div>`;
+  } else {
+    entryHtml = `
+      <div class="row between"><div style="font-weight:800">${esc(longDate(J.sel))}</div><span class="muted small">${wordCount(e.text)} palabras</span></div>
+      <div class="j-read">${jHighlight(e.text, errs)}</div>
+      <div class="row"><button class="btn btn-soft small" id="j-edit">✏️ Editar</button><button class="btn btn-ghost small" id="j-del">🗑 Borrar</button></div>
+      ${stale ? '<div class="fb fb-warn">Has editado el texto después de corregirlo: vuelve a copiarlo para corregir la versión nueva.</div>' : ''}
+      ${e.corrected || errs.length ? `<details class="voice-help" ${stale ? 'open' : ''}><summary>🔄 Volver a corregir</summary>` : ''}
+      <div class="j-step"><b>1.</b> Copia el texto con las instrucciones y pégalo en Claude (u otra IA).
+        <div class="row" style="margin-top:6px"><button class="btn btn-grad" id="j-copy">📋 Copiar para corregir</button></div>
+        <details class="voice-help"><summary class="small">Ver lo que se copia</summary><textarea class="field" rows="6" readonly id="j-prompt">${esc(jPrompt(e.text))}</textarea></details></div>
+      <div class="j-step"><b>2.</b> Copia la respuesta completa de la IA y pégala aquí.
+        <textarea class="field" id="j-reply" rows="5" placeholder="=== CORREGIDO === …"></textarea>
+        <div class="row"><button class="btn btn-soft small" id="j-paste">📥 Pegar del portapapeles</button><button class="btn btn-grad" id="j-apply">✅ Guardar corrección</button></div></div>
+      ${e.corrected || errs.length ? '</details>' : ''}
+      ${e.corrected || errs.length ? `
+        <div class="j-corrected"><div style="font-weight:800">✅ Corregido</div>
+          ${e.corrected ? `<div class="j-read ok">${esc(e.corrected).replace(/\n/g, '<br>')}</div>` : ''}
+          ${e.comment ? `<div class="note"><span>💬</span><span>${esc(e.comment)}</span></div>` : ''}
+          <div style="font-weight:800;margin-top:8px">Fallos (${errs.filter(x => !x.ignored).length})</div>
+          ${errs.length ? errs.map((x, i) => `<div class="j-err ${x.ignored ? 'ign' : ''}">
+              <div><mark class="ko">${esc(x.o)}</mark> → <mark class="ok">${esc(x.c)}</mark> <span class="chip j-type">${esc(jTypeLabel(x.t))}</span></div>
+              ${x.e ? `<div class="small">${esc(x.e)}</div>` : ''}
+              <div class="row" style="gap:6px">${x.c ? `<button class="btn btn-ghost small" data-jcard="${i}">➕ Tarjeta</button>` : ''}<button class="btn btn-ghost small" data-jign="${i}">${x.ignored ? '↩ Contar' : '🙈 Ignorar'}</button></div>
+            </div>`).join('') : '<div class="muted small">¡Sin fallos! 🎉</div>'}
+        </div>` : ''}`;
+  }
+  v.innerHTML = `
+    <div class="card col">
+      <div class="row between"><div style="font-size:1.4rem;font-weight:800">📓 Diario</div><span class="pill">✍️ ${jStreak()} ${jStreak() === 1 ? 'día seguido' : 'días seguidos'} · ${written} ${written === 1 ? 'entrada' : 'entradas'}</span></div>
+      ${calendarHtml()}
+      ${J.sel !== today ? '<button class="btn btn-soft small" id="j-today" style="align-self:flex-start">✍️ Ir a hoy</button>' : ''}
+    </div>
+    <div class="card col" style="margin-top:14px">${entryHtml}</div>
+    <div class="card col" style="margin-top:14px">
+      <div style="font-weight:800;font-size:1.1rem">📌 Fallos recurrentes</div>
+      ${rec.length ? `<div class="muted small">De todas tus entradas corregidas. Toca un tipo para ver tus fallos concretos.</div>
+        ${rec.map(g => `<details class="j-rec" ${J.recOpen === g.t ? 'open' : ''} data-rt="${g.t}"><summary><span>${esc(jTypeLabel(g.t))}</span><span class="rank-bar"><span style="width:${Math.round(100 * g.n / rec[0].n)}%"></span></span><b>${g.n}</b></summary>
+          ${g.items.slice(0, 15).map(it => `<div class="j-err"><div><mark class="ko">${esc(it.o)}</mark> → <mark class="ok">${esc(it.c)}</mark> ${it.n > 1 ? `<b>×${it.n}</b>` : ''} <span class="muted small">${formatDate(it.dates[it.dates.length - 1])}</span></div>
+            ${it.e ? `<div class="small">${esc(it.e)}</div>` : ''}${it.c ? `<button class="btn btn-ghost small" data-rcard="${esc(it.ref.join('|'))}">➕ Tarjeta</button>` : ''}</div>`).join('')}
+        </details>`).join('')}` : '<div class="muted small">Aquí aparecerán tus fallos más repetidos cuando corrijas tus primeras entradas.</div>'}
+    </div>`;
+
+  v.querySelectorAll('[data-mo]').forEach(b => b.onclick = () => { const [y, m] = J.month.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.mo, 1, 12); J.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; RENDER.journal(); });
+  v.querySelectorAll('.cal-d[data-d]').forEach(b => b.onclick = () => { J.sel = b.dataset.d; J.editing = false; RENDER.journal(); });
+  const tb = $('#j-today', v); if (tb) tb.onclick = () => { J.sel = today; J.month = today.slice(0, 7); J.editing = false; RENDER.journal(); };
+  const ta = $('#j-text', v);
+  if (ta) {
+    ta.oninput = () => { $('#j-wc', v).textContent = `${wordCount(ta.value)} palabras`; };
+    v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + b.dataset.k + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); ta.setSelectionRange(s + 1, s + 1); ta.oninput(); });
+    $('#j-save', v).onclick = () => {
+      const t = ta.value.replace(/\s+$/, ''); if (!t.trim()) return toast('Escribe algo primero');
+      jSave(J.sel, { text: t }); J.editing = false; toast('💾 Entrada guardada'); RENDER.journal();
+    };
+    const c = $('#j-cancel', v); if (c) c.onclick = () => { J.editing = false; RENDER.journal(); };
+  }
+  const ed = $('#j-edit', v); if (ed) ed.onclick = () => { J.editing = true; RENDER.journal(); };
+  const del = $('#j-del', v); if (del) del.onclick = () => { if (!confirm('¿Borrar esta entrada y su corrección?')) return; jEntries()[J.sel] = { deleted: true, updated: Date.now() }; save(); RENDER.journal(); };
+  const cp = $('#j-copy', v); if (cp) cp.onclick = async () => toast(await copyText(jPrompt(e.text)) ? '📋 Copiado: pégalo en Claude' : 'No se pudo copiar: ábrelo en «Ver lo que se copia»');
+  const ps = $('#j-paste', v); if (ps) ps.onclick = async () => { try { $('#j-reply', v).value = await navigator.clipboard.readText(); } catch { toast('El navegador no deja leer el portapapeles: mantén pulsado el cuadro y elige «Pegar»'); } };
+  const ap = $('#j-apply', v); if (ap) ap.onclick = () => {
+    const r = jParse($('#j-reply', v).value || '');
+    if (!r.ok) return toast('No encuentro «=== CORREGIDO ===» ni «=== FALLOS ===» en la respuesta');
+    jSave(J.sel, { corrected: r.corrected || '', comment: r.comment || '', errors: r.errors, correctedFor: e.text, checked: Date.now() });
+    toast(`✅ Corrección guardada · ${r.errors.length} fallos`); RENDER.journal();
+  };
+  v.querySelectorAll('[data-jign]').forEach(b => b.onclick = () => { const list = clone(e.errors); const x = list[+b.dataset.jign]; x.ignored = !x.ignored; jSave(J.sel, { errors: list }); RENDER.journal(); });
+  v.querySelectorAll('[data-jcard]').forEach(b => b.onclick = () => jMakeCard(e.errors[+b.dataset.jcard], e.text, e.errors));
+  v.querySelectorAll('[data-rcard]').forEach(b => b.onclick = () => { const [d, i] = b.dataset.rcard.split('|'); const x = (jEntries()[d].errors || [])[+i]; if (x) jMakeCard(x, jEntries()[d].text, jEntries()[d].errors || []); });
+  v.querySelectorAll('details.j-rec').forEach(d => d.addEventListener('toggle', () => { if (d.open) J.recOpen = d.dataset.rt; }));
+};
+
 // ------------------------------------------------------------------ GRAMMAR EXERCISES (by topic)
 const GEX_KEY = 'ft_gram_v1';
 let gexStats = (() => { try { return JSON.parse(localStorage.getItem(GEX_KEY)) || {}; } catch { return {}; } })();
@@ -1464,6 +1684,9 @@ function mergeStates(local, remote) {
     fixes: [...new Set([...local.fixes, ...remote.fixes])],
     settings: (local.settings.updated || 0) >= (remote.settings.updated || 0) ? local.settings : remote.settings,
     social: (local.social.updated || 0) >= (remote.social.updated || 0) ? local.social : remote.social,
+    journal: { entries: (() => { const out = Object.assign({}, remote.journal.entries);
+      for (const [d, e] of Object.entries(local.journal.entries)) if (!out[d] || (e.updated || 0) >= (out[d].updated || 0)) out[d] = e;
+      return out; })() },
   };
 }
 async function syncNow(silent = false) {
