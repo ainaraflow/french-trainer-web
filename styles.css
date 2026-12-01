@@ -326,3 +326,24 @@ button { transition: transform .08s, filter .08s; -webkit-tap-highlight-color: r
 .j-rec[open] summary { margin-bottom: 6px; }
 .j-rec .j-err { margin-bottom: 6px; }
 .top > .row { flex-wrap: nowrap; flex: none; } .gear { flex: none; }
+
+.mood-row { display: flex; justify-content: center; gap: 8px; }
+.mood-row button { border: 0; background: #f6f5fb; border-radius: 14px; font-size: 1.7rem; width: 3rem; height: 3rem; cursor: pointer; filter: grayscale(.6); opacity: .7; transition: transform .1s; }
+.mood-row button.on { filter: none; opacity: 1; background: #f2efff; box-shadow: inset 0 0 0 2px var(--primary); transform: scale(1.08); }
+.j-words { background: #fffaf0; border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+.wchip.used { background: #d4f5e6; color: #16815a; }
+.cal-d { display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.05; }
+.cal-e { font-size: .8rem; }
+.cal-d.mood.done::after, .cal-d.mood.draft::after { content: ''; position: absolute; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: #16815a; }
+.cal-d.mood.draft::after { background: #e5a00d; }
+.cal-d.mood { color: #24213b; }
+.todo-banner { background: #fff; border-radius: 16px; padding: 10px 14px; margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; box-shadow: 0 2px 10px rgba(36,33,59,.06); }
+.todo-banner.done { background: #f1fbf6; color: #16815a; font-weight: 700; }
+/* status = small dot; background = mood */
+.cal-d.done, .cal-d.draft { background: #f6f5fb; color: var(--muted); }
+.cal-d.done::after, .cal-d.draft::after { content: ''; position: absolute; bottom: 3px; width: 6px; height: 6px; border-radius: 50%; background: #16815a; }
+.cal-d.draft::after { background: #e5a00d; }
+.cal-d.sel { background: var(--primary) !important; color: #fff; }
+.cal-d.sel::after { background: #fff; }
+.dot { border-radius: 50%; width: 8px; height: 8px; }
+.dot.done { background: #16815a; } .dot.draft { background: #e5a00d; }

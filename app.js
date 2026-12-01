@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-08';
+const APP_VERSION = '2026-12-09';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
 
@@ -488,10 +488,17 @@ function streakBlock() {
     ${heatmapHtml(s.days)}
   </div>`;
 }
+function todoBanner() {
+  const today = todayIso(), e = state.journal.entries[today], wrote = e && !e.deleted && e.text;
+  const s = streakInfo(), goal = state.settings.dailyGoal, left = Math.max(0, goal - s.today);
+  if (wrote && !left) return `<div class="todo-banner done">🌟 ¡Hoy ya has hecho el diario y tu objetivo de tarjetas!</div>`;
+  return `<div class="todo-banner"><b>Hoy te falta:</b>${wrote ? '' : ' <button class="btn btn-soft small" id="todo-j">✍️ Diario</button>'}${left ? ` <span class="muted small">${left} tarjetas para tu objetivo</span>` : ''}</div>`;
+}
 function renderStart(v) {
   const s = stats(), available = sessionPool({ mode: P.mode, topics: P.topics, onlyDiff: P.onlyDiff, cefr: P.cefr }).length;
   const modeBtn = (k, l) => `<button data-mode="${k}" class="${P.mode === k ? 'on' : ''}">${l}</button>`;
   v.innerHTML = `
+    ${todoBanner()}
     <div class="card col anim-in" style="align-items:center;text-align:center">
       <div><div style="font-size:1.8rem;font-weight:800">¿Practicamos?</div><div class="muted">Sesión nº ${state.session_count + 1}</div></div>
       ${streakBlock()}
@@ -514,6 +521,7 @@ function renderStart(v) {
           ? `<div class="muted">No hay tarjetas pendientes. ¡Bien hecho!</div><button class="btn btn-soft" id="review">↻ Repasar igualmente</button>`
           : `<div class="muted">${P.mode === 'topics' && !P.topics.length ? 'Elige al menos un tema.' : 'No hay tarjetas con estos filtros.'}</div>`}
     </div>`;
+  const tj = $('#todo-j', v); if (tj) tj.onclick = () => showTab('journal');
   $('#mode-seg', v).onclick = e => { const b = e.target.closest('button'); if (!b) return; P.mode = b.dataset.mode; saveSession(); renderStart(v); };
   $('#cefr-seg', v).onclick = e => { const b = e.target.closest('button'); if (!b) return; P.cefr = b.dataset.cefr; saveSession(); renderStart(v); };
   $('#size-seg', v).onclick = e => { const b = e.target.closest('button'); if (!b) return; P.size = +b.dataset.size; saveSession(); renderStart(v); };
@@ -1169,14 +1177,14 @@ const J_TYPES = [
 ];
 const jTypeKey = raw => { const t = stripAccents(normalize(raw || '')); return (J_TYPES.find(([, , re]) => re.test(t)) || J_TYPES[J_TYPES.length - 1])[0]; };
 const jTypeLabel = k => (J_TYPES.find(x => x[0] === k) || J_TYPES[J_TYPES.length - 1])[1];
-const J = { month: null, sel: null, editing: false, pasteOpen: false, recOpen: null };
+const J = { month: null, sel: null, editing: false, pasteOpen: false, recOpen: null, reroll: {}, mood: null };
 const jEntries = () => state.journal.entries;
 const jEntry = d => { const e = jEntries()[d]; return e && !e.deleted ? e : null; };
 const dayBefore = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return isoOf(d); };
 const longDate = iso => { const d = new Date(iso + 'T12:00:00'); return `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][d.getDay()]} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`; };
 const wordCount = t => (t.trim().match(/[\p{L}\p{N}'’-]+/gu) || []).length;
 function jSave(d, patch) { const e = Object.assign({}, jEntries()[d] || {}, patch, { updated: Date.now() }); delete e.deleted; jEntries()[d] = e; save(); }
-function jPrompt(text) {
+function jPrompt(text, words = []) {
   return `Soy hispanohablante y estoy aprendiendo francés (nivel B1–B2). Corrige este texto de mi diario.
 
 Responde EXACTAMENTE con este formato, sin nada antes ni después:
@@ -1192,7 +1200,9 @@ Responde EXACTAMENTE con este formato, sin nada antes ni después:
 === COMENTARIO ===
 (dos o tres frases en español: qué hago bien y en qué debería fijarme)
 
-Mi texto:
+${words.length ? `He intentado usar estas palabras: ${words.join(', ')}. Si alguna está mal usada, inclúyela en los fallos.
+
+` : ''}Mi texto:
 """
 ${text.trim()}
 """`;
@@ -1329,21 +1339,63 @@ function calendarHtml() {
   for (let i = 0; i < lead; i++) cells.push('<span></span>');
   for (let d = 1; d <= days; d++) {
     const iso = `${y}-${pad(m)}-${pad(d)}`, e = jEntry(iso);
-    const cls = [e ? (e.corrected || (e.errors || []).length ? 'done' : 'draft') : '', iso === today ? 'today' : '', iso === J.sel ? 'sel' : '', iso > today ? 'future' : ''].join(' ');
-    cells.push(`<button class="cal-d ${cls}" data-d="${iso}" ${iso > today ? 'disabled' : ''}>${d}</button>`);
+    const md = e && e.mood ? moodOf(e.mood) : null, hasText = e && e.text;
+    const cls = [hasText ? (e.corrected || (e.errors || []).length ? 'done' : 'draft') : '', md ? 'mood' : '', iso === today ? 'today' : '', iso === J.sel ? 'sel' : '', iso > today ? 'future' : ''].join(' ');
+    cells.push(`<button class="cal-d ${cls}" data-d="${iso}" ${iso > today ? 'disabled' : ''} ${md && iso !== J.sel ? `style="background:${md[3]}"` : ''} title="${md ? md[2] : ''}">${md ? `<span class="cal-e">${md[1]}</span>` : ''}${d}</button>`);
   }
   return `<div class="cal">
     <div class="row between"><button class="btn btn-ghost small" data-mo="-1">‹</button><b>${['Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'][m - 1]} ${y}</b><button class="btn btn-ghost small" data-mo="1">›</button></div>
     <div class="cal-grid">${['L', 'M', 'X', 'J', 'V', 'S', 'D'].map(x => `<span class="cal-h">${x}</span>`).join('')}${cells.join('')}</div>
-    <div class="muted small row" style="gap:12px"><span><i class="dot done"></i> corregida</span><span><i class="dot draft"></i> sin corregir</span></div>
+    <div class="muted small row" style="gap:12px;flex-wrap:wrap"><span>El color es tu ánimo del día</span><span><i class="dot done"></i> corregida</span><span><i class="dot draft"></i> sin corregir</span></div>
   </div>`;
+}
+
+const MOODS = [[1, '😢', 'Muy triste', '#c9d6ff'], [2, '😕', 'Triste', '#dcd3f7'], [3, '😐', 'Normal', '#e9ebf0'], [4, '🙂', 'Contenta', '#cdf2df'], [5, '😄', 'Muy feliz', '#ffe48f']];
+const moodOf = n => MOODS.find(m => m[0] === n);
+function seededShuffle(arr, seed) {           // deterministic shuffle so the 3 words of a day don't change on every render
+  let x = crc32(String(seed)) || 1; const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { x ^= x << 13; x ^= x >>> 17; x ^= x << 5; const j = Math.abs(x) % (i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a;
+}
+function jWordPool() {
+  const ok = c => !isExercise(c.es) && !/^(Otro )?[Ss]inónimo/.test(c.es) && c.fr.split(' ').length <= 4 && !/[.!?…]$/.test(c.fr) && levelOf(c) !== 'C1' && c.source !== 'diary';
+  const all = state.cards.filter(ok);
+  const learning = all.filter(c => c.status !== LEARNED && c.history.length);   // seen but not mastered yet
+  return learning.length >= 9 ? learning : all;
+}
+function jWords(date) {
+  const e = jEntries()[date];
+  if (e && Array.isArray(e.words) && e.words.length) return e.words.map(getCard).filter(Boolean);
+  const pool = jWordPool(); return seededShuffle(pool, date + '|' + (J.reroll[date] || 0)).slice(0, 3);
+}
+function jWordUsed(card, text) {
+  const t = stripAccents(normalize(text || '')); if (!t) return false;
+  const words = stripAccents(normalize(card.fr)).replace(/^(le|la|les|l'|un|une|des|se|s')\s*/, '').split(/[\s']+/).filter(w => w.length > 2);
+  const key = words.sort((a, b) => b.length - a.length)[0]; if (!key) return false;
+  return t.includes(key.length > 5 ? key.slice(0, key.length - 2) : key);   // tolerant to conjugation / agreement endings
+}
+function icsReminder(time) {
+  const [h, m] = time.split(':').map(Number), d = new Date(); d.setHours(h, m, 0, 0); if (d < new Date()) d.setDate(d.getDate() + 1);
+  const p2 = n => String(n).padStart(2, '0'), local = `${d.getFullYear()}${p2(d.getMonth() + 1)}${p2(d.getDate())}T${p2(h)}${p2(m)}00`;
+  const url = location.href.split('#')[0];
+  return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//French Trainer//ES', 'BEGIN:VEVENT', `UID:french-trainer-${Date.now()}@local`,
+    `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART:${local}`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY',
+    'SUMMARY:🇫🇷 French Trainer: diario y tarjetas', `DESCRIPTION:Escribe tu diario (con tus 3 palabras del día) y repasa tus tarjetas. ${url}`, `URL:${url}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:French Trainer: diario y tarjetas', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }
 RENDER.journal = function renderJournal() {
   updateHeader();
   const v = $('#view-journal'), today = todayIso();
   if (!J.sel) J.sel = today;
   if (!J.month) J.month = J.sel.slice(0, 7);
-  const e = jEntry(J.sel), editing = J.editing || !e;
+  const e = jEntry(J.sel), editing = J.editing || !e || !e.text;
+  const curMood = (jEntries()[J.sel] && !jEntries()[J.sel].deleted && jEntries()[J.sel].mood) || 0;
+  const words = jWords(J.sel), wtext = editing ? null : (e ? e.text : '');
+  const moodHtml = `<div class="mood-row" id="j-mood">${MOODS.map(([n, em, lbl]) => `<button data-mood="${n}" class="${curMood === n ? 'on' : ''}" title="${lbl}">${em}</button>`).join('')}</div>
+    <div class="muted small" style="text-align:center;margin-top:-4px">${curMood ? moodOf(curMood)[2] : '¿Cómo fue tu día?'}</div>`;
+  const wordsHtml = words.length ? `<div class="j-words"><div class="row between"><b>🎯 Tus 3 palabras del día</b>${!e || !e.text ? '<button class="btn btn-ghost small" id="j-reroll">🔀 Otras</button>' : ''}</div>
+    <div class="word-chips">${words.map(c => { const used = jWordUsed(c, wtext != null ? wtext : ((e && e.text) || '')); return `<button class="wchip ${used ? 'used' : ''}" data-speak="${esc(c.fr)}" title="${esc(c.es)}">${used ? '✓ ' : ''}${esc(c.fr)}</button>`; }).join('')}</div>
+    <div class="muted small">${words.map(c => esc(c.es)).join(' · ')}</div></div>` : '';
   const written = Object.values(jEntries()).filter(x => x && !x.deleted).length;
   const stale = e && e.correctedFor && e.correctedFor !== e.text;
   const errs = e ? (e.errors || []) : [];
@@ -1352,21 +1404,23 @@ RENDER.journal = function renderJournal() {
   if (editing) {
     entryHtml = `
       <div style="font-weight:800">${J.sel === today ? 'Hoy' : esc(longDate(J.sel))} · ¿Qué hiciste ${J.sel === today ? 'ayer' : `el ${esc(longDate(dayBefore(J.sel)))}`}?</div>
-      <textarea class="field j-text" id="j-text" rows="9" lang="fr" spellcheck="true" autocorrect="off" autocapitalize="sentences" placeholder="Hier, je me suis levée à…">${esc(e ? e.text : '')}</textarea>
+      ${moodHtml}${wordsHtml}
+      <textarea class="field j-text" id="j-text" rows="9" lang="fr" spellcheck="true" autocorrect="off" autocapitalize="sentences" placeholder="Hier, je me suis levée à…">${esc((e && e.text) || '')}</textarea>
       <div class="accent-keys">${['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ', '«', '»'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
-      <div class="row between"><span class="muted small" id="j-wc">${wordCount(e ? e.text : '')} palabras</span>
-        <span class="row">${e ? '<button class="btn btn-ghost" id="j-cancel">Cancelar</button>' : ''}<button class="btn btn-grad" id="j-save">💾 Guardar</button></span></div>
+      <div class="row between"><span class="muted small" id="j-wc">${wordCount((e && e.text) || '')} palabras</span>
+        <span class="row">${e && e.text ? '<button class="btn btn-ghost" id="j-cancel">Cancelar</button>' : ''}<button class="btn btn-grad" id="j-save">💾 Guardar</button></span></div>
       <div class="muted small">💡 Pon el teclado en francés para que el corrector ortográfico del móvil subraye las faltas.</div>`;
   } else {
     entryHtml = `
       <div class="row between"><div style="font-weight:800">${esc(longDate(J.sel))}</div><span class="muted small">${wordCount(e.text)} palabras</span></div>
+      ${moodHtml}${wordsHtml}
       <div class="j-read">${jHighlight(e.text, errs)}</div>
       <div class="row"><button class="btn btn-soft small" id="j-edit">✏️ Editar</button><button class="btn btn-ghost small" id="j-del">🗑 Borrar</button></div>
       ${stale ? '<div class="fb fb-warn">Has editado el texto después de corregirlo: vuelve a copiarlo para corregir la versión nueva.</div>' : ''}
       ${e.corrected || errs.length ? `<details class="voice-help" ${stale ? 'open' : ''}><summary>🔄 Volver a corregir</summary>` : ''}
       <div class="j-step"><b>1.</b> Copia el texto con las instrucciones y pégalo en Claude (u otra IA).
         <div class="row" style="margin-top:6px"><button class="btn btn-grad" id="j-copy">📋 Copiar para corregir</button></div>
-        <details class="voice-help"><summary class="small">Ver lo que se copia</summary><textarea class="field" rows="6" readonly id="j-prompt">${esc(jPrompt(e.text))}</textarea></details></div>
+        <details class="voice-help"><summary class="small">Ver lo que se copia</summary><textarea class="field" rows="6" readonly id="j-prompt">${esc(jPrompt(e.text, words.map(c => c.fr)))}</textarea></details></div>
       <div class="j-step"><b>2.</b> Copia la respuesta completa de la IA y pégala aquí.
         <textarea class="field" id="j-reply" rows="5" placeholder="=== CORREGIDO === …"></textarea>
         <div class="row"><button class="btn btn-soft small" id="j-paste">📥 Pegar del portapapeles</button><button class="btn btn-grad" id="j-apply">✅ Guardar corrección</button></div></div>
@@ -1400,21 +1454,27 @@ RENDER.journal = function renderJournal() {
     </div>`;
 
   v.querySelectorAll('[data-mo]').forEach(b => b.onclick = () => { const [y, m] = J.month.split('-').map(Number), d = new Date(y, m - 1 + +b.dataset.mo, 1, 12); J.month = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`; RENDER.journal(); });
-  v.querySelectorAll('.cal-d[data-d]').forEach(b => b.onclick = () => { J.sel = b.dataset.d; J.editing = false; RENDER.journal(); });
+  v.querySelectorAll('.cal-d[data-d]').forEach(b => b.onclick = () => { J.sel = b.dataset.d; J.editing = false; J.mood = null; RENDER.journal(); });
   const tb = $('#j-today', v); if (tb) tb.onclick = () => { J.sel = today; J.month = today.slice(0, 7); J.editing = false; RENDER.journal(); };
+  v.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
+    const n = +b.dataset.mood, keep = ta ? ta.value : null;
+    jSave(J.sel, { mood: curMood === n ? 0 : n }); RENDER.journal();
+    if (keep != null && $('#j-text')) { $('#j-text').value = keep; $('#j-text').oninput(); }
+  });
+  const rr = $('#j-reroll', v); if (rr) rr.onclick = () => { J.reroll[J.sel] = (J.reroll[J.sel] || 0) + 1; const keep = ta && ta.value; RENDER.journal(); if (keep != null && $('#j-text')) $('#j-text').value = keep; };
   const ta = $('#j-text', v);
   if (ta) {
     ta.oninput = () => { $('#j-wc', v).textContent = `${wordCount(ta.value)} palabras`; };
     v.querySelectorAll('[data-k]').forEach(b => b.onclick = () => { const s = ta.selectionStart ?? ta.value.length; ta.value = ta.value.slice(0, s) + b.dataset.k + ta.value.slice(ta.selectionEnd ?? s); ta.focus(); ta.setSelectionRange(s + 1, s + 1); ta.oninput(); });
     $('#j-save', v).onclick = () => {
       const t = ta.value.replace(/\s+$/, ''); if (!t.trim()) return toast('Escribe algo primero');
-      jSave(J.sel, { text: t }); J.editing = false; toast('💾 Entrada guardada'); RENDER.journal();
+      jSave(J.sel, { text: t, words: words.map(c => c.id) }); J.editing = false; toast('💾 Entrada guardada'); RENDER.journal();
     };
-    const c = $('#j-cancel', v); if (c) c.onclick = () => { J.editing = false; RENDER.journal(); };
+    const c = $('#j-cancel', v); if (c) c.onclick = () => { J.editing = false; J.mood = null; RENDER.journal(); };
   }
   const ed = $('#j-edit', v); if (ed) ed.onclick = () => { J.editing = true; RENDER.journal(); };
   const del = $('#j-del', v); if (del) del.onclick = () => { if (!confirm('¿Borrar esta entrada y su corrección?')) return; jEntries()[J.sel] = { deleted: true, updated: Date.now() }; save(); RENDER.journal(); };
-  const cp = $('#j-copy', v); if (cp) cp.onclick = async () => toast(await copyText(jPrompt(e.text)) ? '📋 Copiado: pégalo en Claude' : 'No se pudo copiar: ábrelo en «Ver lo que se copia»');
+  const cp = $('#j-copy', v); if (cp) cp.onclick = async () => toast(await copyText(jPrompt(e.text, words.map(c => c.fr))) ? '📋 Copiado: pégalo en Claude' : 'No se pudo copiar: ábrelo en «Ver lo que se copia»');
   const ps = $('#j-paste', v); if (ps) ps.onclick = async () => { try { $('#j-reply', v).value = await navigator.clipboard.readText(); } catch { toast('El navegador no deja leer el portapapeles: mantén pulsado el cuadro y elige «Pegar»'); } };
   const ap = $('#j-apply', v); if (ap) ap.onclick = () => {
     const raw = ($('#j-reply', v).value || '').trim(); if (!raw) return toast('Pega primero la respuesta de la IA');
@@ -1618,6 +1678,12 @@ RENDER.data = function renderData() {
         </details>`
         : '<div class="muted small">Este navegador no permite leer en voz alta.</div>'}
     </div>
+    <div class="card col" style="margin-top:14px">
+      <div style="font-size:1.2rem;font-weight:800">🔔 Recordatorio diario</div>
+      <div class="muted small">Crea un evento diario en el calendario de tu móvil, que te avisará a la hora que elijas para hacer el diario y las tarjetas. Funciona sin internet y no depende de la app.</div>
+      <div class="row"><input class="field" type="time" id="rem-time" value="${esc(st.reminder || '20:30')}" style="max-width:140px"><button class="btn btn-grad" id="rem-ics">📅 Añadir al calendario</button></div>
+      <div class="muted small">En iPhone, al pulsar se abre el calendario: toca «Añadir todo». Para quitarlo, borra el evento «French Trainer» del calendario.</div>
+    </div>
     ${syncCardHtml()}
     <div class="card col" style="margin-top:14px">
       <div style="font-size:1.4rem;font-weight:800">💾 Tus datos</div>
@@ -1641,6 +1707,12 @@ RENDER.data = function renderData() {
   $('#goal-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; st.dailyGoal = +b.dataset.g; st.updated = Date.now(); save(); RENDER.data(); };
   if ($('#auto-speak')) $('#auto-speak').onchange = e => { st.autoSpeak = e.target.checked; st.updated = Date.now(); save(); };
   bindSyncUi();
+  $('#rem-ics').onclick = () => {
+    const t = $('#rem-time').value || '20:30'; st.reminder = t; st.updated = Date.now(); save();
+    const blob = new Blob([icsReminder(t)], { type: 'text/calendar' }), a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'recordatorio-french-trainer.ics'; document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('📅 Abre el archivo para añadir el recordatorio');
+  };
   if ($('#test-voice')) $('#test-voice').onclick = () => speak('Bonjour ! Je voudrais un croissant et un café, s’il vous plaît.');
   if ($('#test-default')) $('#test-default').onclick = () => { const keep = frVoice; frVoice = null; speak('Bonjour ! Ceci est la voix par défaut.'); frVoice = keep; };
   if ($('#diag-refresh')) $('#diag-refresh').onclick = () => { RENDER.data(); const d = $('#voice-diag'); if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } };
