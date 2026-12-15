@@ -358,3 +358,13 @@ button { transition: transform .08s, filter .08s; -webkit-tap-highlight-color: r
 .flag-svg { width: 1.6rem; height: auto; border-radius: 3px; display: block; box-shadow: 0 0 0 1px rgba(0,0,0,.08); }
 .lang-btn { display: grid; place-items: center; }
 .logo { flex: none; }
+
+/* per-language accent (logo, title, activity grid, progress bar) */
+:root { --la1: #2f55d4; --la2: #ef4155; --la-s1: #d7e0fb; --la-s2: #9fb3f0; --la-s3: #2f55d4; --la-shadow: rgba(47,85,212,.35); }
+html[data-lang="it"] { --la1: #0f9d58; --la2: #e03a3e; --la-s1: #cdeedb; --la-s2: #7fcfa2; --la-s3: #0f9d58; --la-shadow: rgba(15,157,88,.35); }
+html[data-lang="de"] { --la1: #d42a2a; --la2: #f2b705; --la-s1: #fde6b3; --la-s2: #f6c453; --la-s3: #d42a2a; --la-shadow: rgba(212,42,42,.32); }
+html[data-lang="eu"] { --la1: #d52b1e; --la2: #009b48; --la-s1: #cdecd8; --la-s2: #6fc796; --la-s3: #009b48; --la-shadow: rgba(213,43,30,.32); }
+.logo { background: linear-gradient(135deg, var(--la1), var(--la2)); box-shadow: 0 6px 18px var(--la-shadow); transition: background .3s; }
+.title { background: linear-gradient(90deg, var(--la1), var(--la2)); -webkit-background-clip: text; background-clip: text; }
+.hm1 { background: var(--la-s1); } .hm2 { background: var(--la-s2); } .hm3 { background: var(--la-s3); }
+.progress > div { background: linear-gradient(90deg, var(--la1), var(--la2)); }
