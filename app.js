@@ -1,4 +1,4 @@
-/* Lingua Trainer (antes French Trainer) — web/PWA version. Data lives in localStorage on each device.
+/* La Parlotte (antes French Trainer / Lingua Trainer) — web/PWA version. Data lives in localStorage on each device.
    Export/import uses the same JSON format as the desktop app (data/cards.json). */
 'use strict';
 
@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-14';
+const APP_VERSION = '2026-12-15';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
@@ -1452,8 +1452,8 @@ function icsReminder(time) {
   const url = location.href.split('#')[0];
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//French Trainer//ES', 'BEGIN:VEVENT', `UID:french-trainer-${Date.now()}@local`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART:${local}`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY',
-    'SUMMARY:Lingua: diario y tarjetas', `DESCRIPTION:Escribe tu diario (con tus 3 palabras del día) y repasa tus tarjetas. ${url}`, `URL:${url}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Lingua: diario y tarjetas', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    'SUMMARY:La Parlotte: diario y tarjetas', `DESCRIPTION:Escribe tu diario (con tus 3 palabras del día) y repasa tus tarjetas. ${url}`, `URL:${url}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:La Parlotte: diario y tarjetas', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }
 RENDER.journal = function renderJournal() {
   updateHeader();
@@ -1755,7 +1755,7 @@ RENDER.data = function renderData() {
       <div style="font-size:1.2rem;font-weight:800">🔔 Recordatorio diario</div>
       <div class="muted small">Crea un evento diario en el calendario de tu móvil, que te avisará a la hora que elijas para hacer el diario y las tarjetas. Funciona sin internet y no depende de la app.</div>
       <div class="row"><input class="field" type="time" id="rem-time" value="${esc(st.reminder || '20:30')}" style="max-width:140px"><button class="btn btn-grad" id="rem-ics">📅 Añadir al calendario</button></div>
-      <div class="muted small">En iPhone, al pulsar se abre el calendario: toca «Añadir todo». Para quitarlo, borra el evento «Lingua» (o «French Trainer», si lo creaste antes) del calendario.</div>
+      <div class="muted small">En iPhone, al pulsar se abre el calendario: toca «Añadir todo». Para quitarlo, borra el evento «La Parlotte» (o «French Trainer» / «Lingua», si lo creaste antes) del calendario.</div>
     </div>
     ${syncCardHtml()}
     <div class="card col" style="margin-top:14px">
