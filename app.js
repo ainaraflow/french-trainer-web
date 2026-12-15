@@ -16,10 +16,11 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-13';
+const APP_VERSION = '2026-12-14';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
+  de: { name: 'Deutsch', es: 'alemán', badge: '🇩🇪', levels: ['A1', 'A2'], keys: ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'], ph: 'Gestern bin ich um sieben Uhr aufgestanden…' },
   eu: { name: 'Euskara', es: 'euskera', badge: '', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['ñ'], ph: 'Atzo zazpietan jaiki nintzen…' },
 };
 const LANG_KEY = 'ft_lang_v1';                    // language being learnt: per device
@@ -143,7 +144,7 @@ function speak(text, rate = 0.92, onend) {
   if (synth.speaking || synth.pending) { synth.cancel(); setTimeout(go, 150); } else go();
 }
 document.addEventListener('touchstart', () => {}, { passive: true });   // iOS only shows :active (pressed) styles with a touch listener
-const TEST_PHRASE = { fr: 'Bonjour ! Comment ça va ?', it: 'Ciao! Come stai?', eu: 'Kaixo! Zer moduz?' };
+const TEST_PHRASE = { fr: 'Bonjour ! Comment ça va ?', it: 'Ciao! Come stai?', de: 'Hallo! Wie geht es dir?', eu: 'Kaixo! Zer moduz?' };
 const hasVoice = () => canSpeak && (LANG === 'fr' || !!frVoice);
 const speakBtn = (text, cls = 'icon-btn') => hasVoice() ? `<button class="${cls}" data-speak="${esc(text)}" title="Escuchar">🔊</button>` : '';
 document.addEventListener('click', e => { const b = e.target.closest('[data-speak]'); if (b) { e.stopPropagation(); speak(b.dataset.speak); } });
@@ -155,7 +156,7 @@ function normalize(text) {
   for (const [k, v] of Object.entries(QUOTES)) t = t.split(k).join(v);
   return t.replace(/[  ]/g, ' ').replace(/\s*'\s*/g, "'").replace(/[.!?¿¡;:,…]/g, ' ').replace(/\s+/g, ' ').trim();
 }
-const stripAccents = t => t.normalize('NFD').replace(/\p{M}/gu, '');
+const stripAccents = t => t.replace(/ß/g, 'ss').normalize('NFD').replace(/\p{M}/gu, '');   // ß ≈ ss: «casi»
 function similarity(a, b) {
   if (a === b) return 1;
   const m = a.length, n = b.length; if (!m || !n) return 0;

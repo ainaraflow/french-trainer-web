@@ -1,6 +1,6 @@
 // Network first (always the latest version when online), cache as offline fallback.
-const CACHE = 'ft-v28';
-const ASSETS = ['./', './index.html', './styles.css', './app.js', './data.js', './data_it.js', './data_eu.js', './grammar.js', './grammar_ex.js', './grammar_it.js', './grammar_eu.js', './sounds.js', './manifest.webmanifest',
+const CACHE = 'ft-v29';
+const ASSETS = ['./', './index.html', './styles.css', './app.js', './data.js', './data_it.js', './data_eu.js', './data_de.js', './grammar.js', './grammar_ex.js', './grammar_it.js', './grammar_eu.js', './grammar_de.js', './sounds.js', './manifest.webmanifest',
   './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

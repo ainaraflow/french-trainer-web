@@ -1,7 +1,7 @@
 {
   "name": "Lingua Trainer",
   "short_name": "Lingua",
-  "description": "Tarjetas, gramática y diario: francés, italiano y euskera",
+  "description": "Tarjetas, gramática y diario: francés, italiano, alemán y euskera",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
