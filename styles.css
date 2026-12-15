@@ -377,3 +377,6 @@ html[data-lang="eu"] { --h1a: #fde4e1; --h1b: #f7c1bb; --h2a: #f29a90; --h2b: #e
 .hm1 { background: linear-gradient(135deg, var(--h1a), var(--h1b)); }
 .hm2 { background: linear-gradient(135deg, var(--h2a), var(--h2b)); }
 .hm3 { background: linear-gradient(135deg, var(--h3a), var(--h3b)); box-shadow: inset 0 -2px 0 rgba(0,0,0,.08); }
+
+html[data-lang="ca"] { --la1: #5b9cf5; --la2: #1c3f9e; --la-shadow: rgba(28,63,158,.32); --h1a: #e3eefe; --h1b: #c2d7fb; --h2a: #9cc0f8; --h2b: #5b8fe8; --h3a: #3b78e7; --h3b: #1c3f9e; }
+html[data-lang="tr"] { --la1: #3fd1c6; --la2: #0b7a83; --la-shadow: rgba(11,122,131,.32); --h1a: #dcf7f4; --h1b: #b4ece6; --h2a: #86ddd5; --h2b: #3fc1b7; --h3a: #1fb0aa; --h3b: #0b6f78; }

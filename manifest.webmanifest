@@ -1,7 +1,7 @@
 {
   "name": "La Parlotte",
   "short_name": "Parlotte",
-  "description": "Tarjetas, gramática y diario: francés, italiano, alemán y euskera",
+  "description": "Tarjetas, gramática y diario: francés, italiano, alemán, catalán, euskera y turco",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
