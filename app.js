@@ -1,4 +1,4 @@
-/* French Trainer — web/PWA version. Data lives in localStorage on each device.
+/* Lingua Trainer (antes French Trainer) — web/PWA version. Data lives in localStorage on each device.
    Export/import uses the same JSON format as the desktop app (data/cards.json). */
 'use strict';
 
@@ -16,15 +16,18 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-12';
+const APP_VERSION = '2026-12-13';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
-  eu: { name: 'Euskara', es: 'euskera', badge: 'EU', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['ñ'], ph: 'Atzo zazpietan jaiki nintzen…' },
+  eu: { name: 'Euskara', es: 'euskera', badge: '', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['ñ'], ph: 'Atzo zazpietan jaiki nintzen…' },
 };
 const LANG_KEY = 'ft_lang_v1';                    // language being learnt: per device
 let LANG = (() => { try { const l = localStorage.getItem(LANG_KEY); return LANGS[l] ? l : 'fr'; } catch { return 'fr'; } })();
 const L_ = () => LANGS[LANG];
+// Ikurriña (no existe como emoji): rojo, aspa verde y cruz blanca.
+const IKURRINA = '<svg class="flag-svg" viewBox="0 0 50 28" aria-label="ikurriña"><rect width="50" height="28" fill="#D52B1E"/><path d="M0 0L50 28M50 0L0 28" stroke="#009B48" stroke-width="4.5"/><path d="M25 0V28M0 14H50" stroke="#fff" stroke-width="4.5"/></svg>';
+const flagHtml = l => l === 'eu' ? IKURRINA : esc(LANGS[l].badge);
 const langOf = c => c.lang || 'fr';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
@@ -485,14 +488,14 @@ function setLang(l) {
   Object.assign(GR, { open: null, lvl: 'all', mode: 'ref', q: '' }); GX.running = false; GX.pick = [];
   J.sel = null; J.month = null; J.editing = false; SG.results = [];
   frVoice = null; pickVoice();
-  toast(`${LANGS[l].badge} Ahora aprendes ${LANGS[l].es}`);
+  toast(`${LANGS[l].badge ? LANGS[l].badge + ' ' : ''}Ahora aprendes ${LANGS[l].es}`);
   showTab(activeTab === 'data' ? 'practice' : activeTab);
 }
 $('#lang-btn').addEventListener('click', () => {
   const m = document.createElement('div'); m.className = 'modal';
   const n = l => state.cards.filter(c => langOf(c) === l).length;
   m.innerHTML = `<div class="modal-box anim-pop"><div style="font-size:1.2rem;font-weight:800;margin-bottom:10px">¿Qué idioma quieres practicar?</div>
-    <div class="col">${Object.entries(LANGS).map(([k, x]) => `<button class="lang-opt ${k === LANG ? 'on' : ''}" data-l="${k}"><span class="lang-badge">${x.badge}</span><span><b>${x.name}</b><br><span class="muted small">${x.levels[0]}–${x.levels[x.levels.length - 1]} · ${n(k)} tarjetas</span></span></button>`).join('')}</div>
+    <div class="col">${Object.entries(LANGS).map(([k, x]) => `<button class="lang-opt ${k === LANG ? 'on' : ''}" data-l="${k}"><span class="lang-badge">${flagHtml(k)}</span><span><b>${x.name}</b><br><span class="muted small">${x.levels[0]}–${x.levels[x.levels.length - 1]} · ${n(k)} tarjetas</span></span></button>`).join('')}</div>
     <div class="muted small" style="margin-top:10px">La racha, el objetivo diario y el ranking de Amigos suman todos los idiomas.</div></div>`;
   document.body.appendChild(m);
   m.addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { m.remove(); setLang(b.dataset.l); } else if (e.target === m) m.remove(); });
@@ -501,7 +504,7 @@ $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[d
 function updateHeader() {
   $('#header-pill').textContent = `${langCards().length} tarjetas · 🔥 ${streakInfo().current}`;
   $('#subtitle').textContent = `Español → ${L_().name} · ${CEFR[0]}–${CEFR[CEFR.length - 1]}`;
-  $('#lang-btn').textContent = L_().badge;
+  $('#lang-btn').innerHTML = flagHtml(LANG);
   $('#logo').textContent = LANG.toUpperCase();
 }
 const statTile = (label, num, color) =>
@@ -946,7 +949,7 @@ function addResult(i, btn, quiet = false) {
 // ------------------------------------------------------------------ ORAL (défi oral: prompt + questions + timer + recorder)
 const DEFIS = window.DEFIS || [];
 const O = { day: null, seconds: 180, left: 180, timer: null, running: false, recorder: null, chunks: [], audioUrl: null, words: null };
-const onlyFrench = (v, what) => { v.innerHTML = `<div class="card col" style="align-items:center;text-align:center"><div style="font-size:2.2rem">🇫🇷</div><b>${what} está disponible solo en francés por ahora.</b><div class="muted small">Cambia de idioma con el botón ${esc(L_().badge)} de arriba.</div></div>`; };
+const onlyFrench = (v, what) => { v.innerHTML = `<div class="card col" style="align-items:center;text-align:center"><div style="font-size:2.2rem">🇫🇷</div><b>${what} está disponible solo en francés por ahora.</b><div class="muted small">Cambia de idioma con el botón de la bandera, arriba.</div></div>`; };
 RENDER.oral = function renderOral() {
   updateHeader();
   const v = $('#view-oral');
@@ -1448,8 +1451,8 @@ function icsReminder(time) {
   const url = location.href.split('#')[0];
   return ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//French Trainer//ES', 'BEGIN:VEVENT', `UID:french-trainer-${Date.now()}@local`,
     `DTSTAMP:${new Date().toISOString().replace(/[-:]/g, '').slice(0, 15)}Z`, `DTSTART:${local}`, 'DURATION:PT10M', 'RRULE:FREQ=DAILY',
-    'SUMMARY:🇫🇷 French Trainer: diario y tarjetas', `DESCRIPTION:Escribe tu diario (con tus 3 palabras del día) y repasa tus tarjetas. ${url}`, `URL:${url}`,
-    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:French Trainer: diario y tarjetas', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
+    'SUMMARY:Lingua: diario y tarjetas', `DESCRIPTION:Escribe tu diario (con tus 3 palabras del día) y repasa tus tarjetas. ${url}`, `URL:${url}`,
+    'BEGIN:VALARM', 'ACTION:DISPLAY', 'DESCRIPTION:Lingua: diario y tarjetas', 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT', 'END:VCALENDAR'].join('\r\n');
 }
 RENDER.journal = function renderJournal() {
   updateHeader();
@@ -1751,7 +1754,7 @@ RENDER.data = function renderData() {
       <div style="font-size:1.2rem;font-weight:800">🔔 Recordatorio diario</div>
       <div class="muted small">Crea un evento diario en el calendario de tu móvil, que te avisará a la hora que elijas para hacer el diario y las tarjetas. Funciona sin internet y no depende de la app.</div>
       <div class="row"><input class="field" type="time" id="rem-time" value="${esc(st.reminder || '20:30')}" style="max-width:140px"><button class="btn btn-grad" id="rem-ics">📅 Añadir al calendario</button></div>
-      <div class="muted small">En iPhone, al pulsar se abre el calendario: toca «Añadir todo». Para quitarlo, borra el evento «French Trainer» del calendario.</div>
+      <div class="muted small">En iPhone, al pulsar se abre el calendario: toca «Añadir todo». Para quitarlo, borra el evento «Lingua» (o «French Trainer», si lo creaste antes) del calendario.</div>
     </div>
     ${syncCardHtml()}
     <div class="card col" style="margin-top:14px">

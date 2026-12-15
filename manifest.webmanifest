@@ -1,7 +1,7 @@
 {
-  "name": "French Trainer",
-  "short_name": "French",
-  "description": "Tarjetas español → francés (B2)",
+  "name": "Lingua Trainer",
+  "short_name": "Lingua",
+  "description": "Tarjetas, gramática y diario: francés, italiano y euskera",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
