@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-16';
+const APP_VERSION = '2026-12-18';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
@@ -364,11 +364,12 @@ function topicGroups(cards = langCards()) {
 const shortTopic = t => t.replace(/^(apuntes|Módulo|C1|Básico|A1|A2|B1|B2) · /, '');
 
 // ------------------------------------------------------------------ daily activity, streaks, goal
-function activityByDay() {
-  const days = {};
-  state.cards.forEach(c => c.history.forEach(h => { days[h.date] = (days[h.date] || 0) + 1; }));
-  Object.values(state.defis).forEach(list => list.forEach(d => { days[d] = (days[d] || 0) + 1; }));
-  Object.entries(state.journal.entries).forEach(([k, e]) => { const d = k.split(':').pop(); if (e && !e.deleted && e.text) days[d] = (days[d] || 0) + 1; });
+// lang = null → all languages (streak, daily goal, friends); lang = 'it' … → only that language (activity grid)
+function activityByDay(lang = null) {
+  const days = {}, mine = l => !lang || l === lang;
+  state.cards.forEach(c => { if (mine(langOf(c))) c.history.forEach(h => { days[h.date] = (days[h.date] || 0) + 1; }); });
+  if (mine('fr')) Object.values(state.defis).forEach(list => list.forEach(d => { days[d] = (days[d] || 0) + 1; }));
+  Object.entries(state.journal.entries).forEach(([k, e]) => { const l = k.includes(':') ? k.split(':')[0] : 'fr', d = k.split(':').pop(); if (mine(l) && e && !e.deleted && e.text) days[d] = (days[d] || 0) + 1; });
   return days;
 }
 function streakInfo() {
@@ -390,7 +391,7 @@ function heatmapHtml(days, n = 28) {
     const k = days[isoOf(d)] || 0, lvl = k === 0 ? 0 : k < goal / 2 ? 1 : k < goal ? 2 : 3;
     cells.push(`<span class="hm hm${lvl}" title="${formatDate(isoOf(d))}: ${k}"></span>`);
   }
-  return `<div class="heatmap">${cells.join('')}</div><div class="muted small" style="margin-top:4px">Últimas 4 semanas</div>`;
+  return `<div class="heatmap">${cells.join('')}</div><div class="muted small" style="margin-top:4px">Últimas 4 semanas en ${L_().es} · la racha y el objetivo suman todos los idiomas</div>`;
 }
 
 // ------------------------------------------------------------------ CSV / Anki import
@@ -539,7 +540,7 @@ function streakBlock() {
       <span class="muted small">Hoy ${s.today}/${goal} ${s.today >= goal ? '🎯' : ''}</span>
     </div>
     <div class="progress" style="margin:8px 0 10px"><div style="width:${pct}%"></div></div>
-    ${heatmapHtml(s.days)}
+    ${heatmapHtml(activityByDay(LANG))}
   </div>`;
 }
 function todoBanner() {

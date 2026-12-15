@@ -360,7 +360,7 @@ button { transition: transform .08s, filter .08s; -webkit-tap-highlight-color: r
 .logo { flex: none; }
 
 /* per-language accent (logo, title, activity grid, progress bar) */
-:root { --la1: #2f55d4; --la2: #ef4155; --la-s1: #d7e0fb; --la-s2: #9fb3f0; --la-s3: #2f55d4; --la-shadow: rgba(47,85,212,.35); }
+:root { --la1: var(--primary); --la2: var(--pink); --la-s1: #d6cffd; --la-s2: #a99bfb; --la-s3: linear-gradient(135deg, var(--primary), var(--pink)); --la-shadow: rgba(109,93,252,.35); }   /* francés: el morado-rosa original */
 html[data-lang="it"] { --la1: #0f9d58; --la2: #e03a3e; --la-s1: #cdeedb; --la-s2: #7fcfa2; --la-s3: #0f9d58; --la-shadow: rgba(15,157,88,.35); }
 html[data-lang="de"] { --la1: #d42a2a; --la2: #f2b705; --la-s1: #fde6b3; --la-s2: #f6c453; --la-s3: #d42a2a; --la-shadow: rgba(212,42,42,.32); }
 html[data-lang="eu"] { --la1: #d52b1e; --la2: #009b48; --la-s1: #cdecd8; --la-s2: #6fc796; --la-s3: #009b48; --la-shadow: rgba(213,43,30,.32); }
@@ -368,3 +368,12 @@ html[data-lang="eu"] { --la1: #d52b1e; --la2: #009b48; --la-s1: #cdecd8; --la-s2
 .title { background: linear-gradient(90deg, var(--la1), var(--la2)); -webkit-background-clip: text; background-clip: text; }
 .hm1 { background: var(--la-s1); } .hm2 { background: var(--la-s2); } .hm3 { background: var(--la-s3); }
 .progress > div { background: linear-gradient(90deg, var(--la1), var(--la2)); }
+
+/* activity grid: every square is a light→dark gradient of the language colour (depth) */
+:root { --h1a: #f9d9ec; --h1b: #ddd4fe; --h2a: #f3a8d2; --h2b: #ae9ffb; --h3a: var(--pink); --h3b: var(--primary); }
+html[data-lang="it"] { --h1a: #e4f6eb; --h1b: #bfe8cf; --h2a: #a3e0bd; --h2b: #58c287; --h3a: #2fb06b; --h3b: #0a7a42; }
+html[data-lang="de"] { --h1a: #fff4d6; --h1b: #fde09c; --h2a: #fcd66f; --h2b: #f0ae0a; --h3a: #f08a24; --h3b: #c41e1e; }
+html[data-lang="eu"] { --h1a: #fde4e1; --h1b: #f7c1bb; --h2a: #f29a90; --h2b: #e05a50; --h3a: #e0392c; --h3b: #a3150b; }
+.hm1 { background: linear-gradient(135deg, var(--h1a), var(--h1b)); }
+.hm2 { background: linear-gradient(135deg, var(--h2a), var(--h2b)); }
+.hm3 { background: linear-gradient(135deg, var(--h3a), var(--h3b)); box-shadow: inset 0 -2px 0 rgba(0,0,0,.08); }
