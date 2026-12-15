@@ -16,7 +16,16 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-11';
+const APP_VERSION = '2026-12-12';
+const LANGS = {
+  fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
+  it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
+  eu: { name: 'Euskara', es: 'euskera', badge: 'EU', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['ñ'], ph: 'Atzo zazpietan jaiki nintzen…' },
+};
+const LANG_KEY = 'ft_lang_v1';                    // language being learnt: per device
+let LANG = (() => { try { const l = localStorage.getItem(LANG_KEY); return LANGS[l] ? l : 'fr'; } catch { return 'fr'; } })();
+const L_ = () => LANGS[LANG];
+const langOf = c => c.lang || 'fr';
 const SYNC_KEY = 'ft_sync_v1';            // token + gist id: stays on this device, never exported
 const GIST_FILE = 'french_trainer_sync.json';
 
@@ -48,7 +57,7 @@ function topicColors(topic) { const i = crc32(topic || '-') % TOPIC_BG.length; r
 function topicChip(topic, extra = '') {
   if (!topic) return '';
   const [bg, ink] = topicColors(topic);
-  return `<span class="chip" style="background:${bg};color:${ink};${extra}">${esc(topic.replace(/^C1 · /, ''))}</span>`;
+  return `<span class="chip" style="background:${bg};color:${ink};${extra}">${esc(topic.replace(/^(C1|A1|A2|B1|B2) · /, ''))}</span>`;
 }
 function statusChip(status, extra = '') { return `<span class="chip" style="background:${STATUS_COLORS[status]};color:#fff;${extra}">${LABELS[status]}</span>`; }
 
@@ -74,10 +83,12 @@ function voiceScore(v) {
   if (NOVELTY.test(v.name)) s -= 20;
   return s;
 }
+const voiceName = () => LANG === 'fr' ? voicePref.name : (voicePref.byLang || {})[LANG];
+function setVoiceName(n) { if (LANG === 'fr') voicePref.name = n; else (voicePref.byLang = voicePref.byLang || {})[LANG] = n; saveVoicePref(); }
 function pickVoice() {
   if (!canSpeak) return;
-  frVoices = speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
-  frVoice = frVoices.find(v => v.name === voicePref.name) || frVoices[0] || null;
+  frVoices = speechSynthesis.getVoices().filter(v => new RegExp('^' + LANG, 'i').test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a) || a.name.localeCompare(b.name));
+  frVoice = frVoices.find(v => v.name === voiceName()) || frVoices[0] || null;
   try { if (activeTab === 'data') RENDER.data(); } catch {}   // voices load async; activeTab may not exist yet on first call
 }
 if (canSpeak) { pickVoice(); speechSynthesis.onvoiceschanged = pickVoice; }
@@ -91,10 +102,11 @@ const logSpeech = m => {
 };
 function speak(text, rate = 0.92, onend) {
   if (!canSpeak || !text) return;
+  if (LANG !== 'fr' && !frVoice) return;            // no voice for this language on this device: better silence than a wrong accent
   const synth = speechSynthesis, clean = text.replace(/…/g, '').replace(/____/g, ' ');
   const make = voice => {
     const u = new SpeechSynthesisUtterance(clean);
-    u.lang = voice ? voice.lang : 'fr-FR'; if (voice) u.voice = voice; u.rate = rate * (voicePref.speed || 1);
+    u.lang = voice ? voice.lang : (frVoice ? frVoice.lang : 'fr-FR'); if (voice) u.voice = voice; u.rate = rate * (voicePref.speed || 1);
     return u;
   };
   const voice = frVoice && !badVoices.has(frVoice.name) ? frVoice : null;
@@ -128,7 +140,9 @@ function speak(text, rate = 0.92, onend) {
   if (synth.speaking || synth.pending) { synth.cancel(); setTimeout(go, 150); } else go();
 }
 document.addEventListener('touchstart', () => {}, { passive: true });   // iOS only shows :active (pressed) styles with a touch listener
-const speakBtn = (text, cls = 'icon-btn') => canSpeak ? `<button class="${cls}" data-speak="${esc(text)}" title="Escuchar">🔊</button>` : '';
+const TEST_PHRASE = { fr: 'Bonjour ! Comment ça va ?', it: 'Ciao! Come stai?', eu: 'Kaixo! Zer moduz?' };
+const hasVoice = () => canSpeak && (LANG === 'fr' || !!frVoice);
+const speakBtn = (text, cls = 'icon-btn') => hasVoice() ? `<button class="${cls}" data-speak="${esc(text)}" title="Escuchar">🔊</button>` : '';
 document.addEventListener('click', e => { const b = e.target.closest('[data-speak]'); if (b) { e.stopPropagation(); speak(b.dataset.speak); } });
 
 // ------------------------------------------------------------------ answer checking
@@ -216,7 +230,8 @@ function applyPacks(st) {
   let added = 0;
   for (const pack of window.CONTENT_PACKS || []) {
     if (st.packs.includes(pack.id)) continue;
-    const es = new Set(st.cards.map(c => normalize(c.es))), fr = new Set(st.cards.map(c => normalize(c.fr)));
+    const same = st.cards.filter(c => langOf(c) === (pack.lang || 'fr'));
+    const es = new Set(same.map(c => normalize(c.es))), fr = new Set(same.map(c => normalize(c.fr)));
     for (const c of pack.cards) {
       if (es.has(normalize(c.es)) || (!isExercise(c.es) && fr.has(normalize(c.fr)))) continue;
       st.cards.push(cardDefaults(clone(c))); es.add(normalize(c.es)); fr.add(normalize(c.fr)); added++;
@@ -255,9 +270,10 @@ const touch = c => { c.updated = Date.now(); return c; };
 save(true);
 
 const getCard = id => state.cards.find(c => c.id === id);
-const exists = fr => { const n = normalize(fr); return state.cards.some(c => normalize(c.fr) === n); };
+const langCards = () => state.cards.filter(c => langOf(c) === LANG);
+const exists = fr => { const n = normalize(fr); return langCards().some(c => normalize(c.fr) === n); };
 function addCard({ es, fr, note = '', topic = '', alt = [], source = 'manual' }) {
-  const card = cardDefaults({ es: es.trim(), fr: fr.trim(), note: (note || '').trim(), topic: (topic || '').trim(), alt: [...alt], source });
+  const card = cardDefaults({ es: es.trim(), fr: fr.trim(), note: (note || '').trim(), topic: (topic || '').trim(), alt: [...alt], source, lang: LANG });
   card.next_session = state.session_count ? state.session_count + 1 : 0;
   touch(card); state.cards.push(card); save(); return card;
 }
@@ -270,15 +286,16 @@ function setStatus(id, status) {
   else { c.interval = IV.NEW; c.streak = 0; }
   c.next_session = state.session_count + c.interval; touch(c); save();
 }
-const dueCards = (session = state.session_count) => state.cards.filter(c => c.next_session <= session);
+const dueCards = (session = state.session_count) => langCards().filter(c => c.next_session <= session);
 function shuffle(a) { for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }
 
 /* Session pool by mode: smart = due cards (spaced repetition), random = any card, topics = chosen topics. */
 function sessionPool(opts, session = state.session_count + 1) {
   let pool;
-  if (opts.mode === 'random') pool = [...state.cards];
-  else if (opts.mode === 'topics') { const set = new Set(opts.topics); pool = state.cards.filter(c => set.has(c.topic)); }
-  else pool = state.cards.filter(c => c.next_session <= session);
+  const base = langCards();
+  if (opts.mode === 'random') pool = [...base];
+  else if (opts.mode === 'topics') { const set = new Set(opts.topics); pool = base.filter(c => set.has(c.topic)); }
+  else pool = base.filter(c => c.next_session <= session);
   if (opts.onlyDiff) pool = pool.filter(c => c.status === DIFF);
   if (opts.cefr && opts.cefr !== 'all') pool = pool.filter(c => levelOf(c) === opts.cefr);
   return pool;
@@ -319,14 +336,19 @@ function recordAnswer(id, result) {
 function restoreCard(snap) { const i = state.cards.findIndex(c => c.id === snap.id); if (i >= 0) { state.cards[i] = clone(snap); save(); } }
 function stats() {
   const s = { new: 0, difficult: 0, learned: 0 };
-  state.cards.forEach(c => s[c.status]++);
-  s.total = state.cards.length; s.due = dueCards(state.session_count + 1).length; return s;
+  const cs = langCards(); cs.forEach(c => s[c.status]++);
+  s.total = cs.length; s.due = dueCards(state.session_count + 1).length; return s;
 }
 
 // ------------------------------------------------------------------ topics (grouped for the pickers)
-function topicGroups(cards = state.cards) {
+function topicGroups(cards = langCards()) {
   const counts = new Map();
   cards.forEach(c => { if (c.topic) counts.set(c.topic, (counts.get(c.topic) || 0) + 1); });
+  if (LANG !== 'fr') {                                   // other languages: one group per level
+    const g = [...CEFR.map(l => [`Nivel ${l}`, []]), ['Mis tarjetas', []]];
+    for (const [t, n] of counts) { const i = CEFR.indexOf(t.slice(0, 2)); g[i >= 0 && t[2] === ' ' ? i : g.length - 1][1].push([t, n]); }
+    return g.filter(x => x[1].length);
+  }
   const course = (window.DEFIS || []).map(d => stripDay(d.topic));
   const groups = [['Temas', []], ['Módulos', []], ['Nivel C1', []], ['Mis apuntes', []], ['Frases y banco', []], ['Básico (B1–B2)', []]];
   for (const [t, n] of counts) groups[course.includes(t) ? 0 : /^Módulo · /.test(t) ? 1 : /^C1 · /.test(t) ? 2 : /^apuntes · /.test(t) ? 3 : /^Básico · /.test(t) ? 5 : 4][1].push([t, n]);
@@ -335,14 +357,14 @@ function topicGroups(cards = state.cards) {
   const basic = groups.pop(); groups.unshift(basic);   // easiest first
   return groups.filter(g => g[1].length);
 }
-const shortTopic = t => t.replace(/^(apuntes|Módulo|C1|Básico) · /, '');
+const shortTopic = t => t.replace(/^(apuntes|Módulo|C1|Básico|A1|A2|B1|B2) · /, '');
 
 // ------------------------------------------------------------------ daily activity, streaks, goal
 function activityByDay() {
   const days = {};
   state.cards.forEach(c => c.history.forEach(h => { days[h.date] = (days[h.date] || 0) + 1; }));
   Object.values(state.defis).forEach(list => list.forEach(d => { days[d] = (days[d] || 0) + 1; }));
-  Object.entries(state.journal.entries).forEach(([d, e]) => { if (e && !e.deleted && e.text) days[d] = (days[d] || 0) + 1; });
+  Object.entries(state.journal.entries).forEach(([k, e]) => { const d = k.split(':').pop(); if (e && !e.deleted && e.text) days[d] = (days[d] || 0) + 1; });
   return days;
 }
 function streakInfo() {
@@ -401,15 +423,15 @@ function parseImport(text, defaultTopic = 'importadas') {
 // ------------------------------------------------------------------ card editor (modal)
 function openEditor(id, onDone) {
   const c = getCard(id); if (!c) return;
-  const topics = [...new Set(state.cards.map(x => x.topic).filter(Boolean))].sort();
+  const topics = [...new Set(langCards().map(x => x.topic).filter(Boolean))].sort();
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `
     <div class="modal-box anim-pop">
       <div style="font-size:1.2rem;font-weight:800;margin-bottom:10px">✏️ Editar tarjeta</div>
       <div class="col">
         <div><label class="lbl">Español (lo que ves)</label><input class="field" id="e-es" value="${esc(c.es)}"></div>
-        <div><label class="lbl">Français (respuesta)</label><input class="field" id="e-fr" lang="fr" autocapitalize="off" value="${esc(c.fr)}"></div>
-        <div><label class="lbl">Respuestas alternativas (separadas por ;)</label><input class="field" id="e-alt" lang="fr" autocapitalize="off" value="${esc(c.alt.join('; '))}"></div>
+        <div><label class="lbl">${L_().name} (respuesta)</label><input class="field" id="e-fr" lang="${LANG}" autocapitalize="off" value="${esc(c.fr)}"></div>
+        <div><label class="lbl">Respuestas alternativas (separadas por ;)</label><input class="field" id="e-alt" lang="${LANG}" autocapitalize="off" value="${esc(c.alt.join('; '))}"></div>
         <div><label class="lbl">Nivel</label><select class="field" id="e-level">${CEFR.map(l => `<option ${levelOf(c) === l ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
         <div><label class="lbl">Traducción literal (opcional)</label><input class="field" id="e-lit" value="${esc(litOf(c))}"></div>
         <div><label class="lbl">Nota</label><textarea class="field" id="e-note" rows="3">${esc(c.note)}</textarea></div>
@@ -435,7 +457,7 @@ function openEditor(id, onDone) {
   setTimeout(() => $('#e-fr', m).focus(), 50);
 }
 
-const CEFR = ['B1', 'B2', 'C1'];
+let CEFR = LANGS[LANG].levels;
 const levelOf = c => c.level || (window.CONTENT_LEVELS || {})[c.id] || 'B2';   // own level → reviewed map → B2
 const levelChip = (c, extra = '') => `<span class="chip lvl lvl-${levelOf(c)}" style="${extra}">${levelOf(c)}</span>`;
 const litOf = c => (c.lit != null ? c.lit : (window.CONTENT_LIT || {})[c.id]) || '';
@@ -453,8 +475,35 @@ function showTab(name) {
   window.scrollTo({ top: 0 });
 }
 $('#go-settings').addEventListener('click', () => showTab('data'));
+function setLang(l) {
+  if (!LANGS[l] || l === LANG) return;
+  LANG = l; try { localStorage.setItem(LANG_KEY, l); } catch {}
+  CEFR = LANGS[l].levels;
+  if (P.running) { P.running = false; P.queue = []; }
+  P.topics = []; if (!CEFR.includes(P.cefr)) P.cefr = 'all'; saveSession();
+  Object.assign(L, { cefr: 'all', topic: '', q: '', limit: 80 });
+  Object.assign(GR, { open: null, lvl: 'all', mode: 'ref', q: '' }); GX.running = false; GX.pick = [];
+  J.sel = null; J.month = null; J.editing = false; SG.results = [];
+  frVoice = null; pickVoice();
+  toast(`${LANGS[l].badge} Ahora aprendes ${LANGS[l].es}`);
+  showTab(activeTab === 'data' ? 'practice' : activeTab);
+}
+$('#lang-btn').addEventListener('click', () => {
+  const m = document.createElement('div'); m.className = 'modal';
+  const n = l => state.cards.filter(c => langOf(c) === l).length;
+  m.innerHTML = `<div class="modal-box anim-pop"><div style="font-size:1.2rem;font-weight:800;margin-bottom:10px">¿Qué idioma quieres practicar?</div>
+    <div class="col">${Object.entries(LANGS).map(([k, x]) => `<button class="lang-opt ${k === LANG ? 'on' : ''}" data-l="${k}"><span class="lang-badge">${x.badge}</span><span><b>${x.name}</b><br><span class="muted small">${x.levels[0]}–${x.levels[x.levels.length - 1]} · ${n(k)} tarjetas</span></span></button>`).join('')}</div>
+    <div class="muted small" style="margin-top:10px">La racha, el objetivo diario y el ranking de Amigos suman todos los idiomas.</div></div>`;
+  document.body.appendChild(m);
+  m.addEventListener('click', e => { const b = e.target.closest('[data-l]'); if (b) { m.remove(); setLang(b.dataset.l); } else if (e.target === m) m.remove(); });
+});
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button[data-tab]'); if (b) showTab(b.dataset.tab); });
-function updateHeader() { $('#header-pill').textContent = `${state.cards.length} tarjetas · 🔥 ${streakInfo().current}`; }
+function updateHeader() {
+  $('#header-pill').textContent = `${langCards().length} tarjetas · 🔥 ${streakInfo().current}`;
+  $('#subtitle').textContent = `Español → ${L_().name} · ${CEFR[0]}–${CEFR[CEFR.length - 1]}`;
+  $('#lang-btn').textContent = L_().badge;
+  $('#logo').textContent = LANG.toUpperCase();
+}
 const statTile = (label, num, color) =>
   `<div class="stat" style="background:linear-gradient(135deg, ${color}, ${color}cc)"><div class="num">${num}</div><div class="lbl">${label}</div></div>`;
 
@@ -489,7 +538,7 @@ function streakBlock() {
   </div>`;
 }
 function todoBanner() {
-  const today = todayIso(), e = state.journal.entries[today], wrote = e && !e.deleted && e.text;
+  const today = todayIso(), e = jEntry(today), wrote = e && e.text;
   const s = streakInfo(), goal = state.settings.dailyGoal, left = Math.max(0, goal - s.today);
   if (wrote && !left) return `<div class="todo-banner done">🌟 ¡Hoy ya has hecho el diario y tu objetivo de tarjetas!</div>`;
   return `<div class="todo-banner"><b>Hoy te falta:</b>${wrote ? '' : ' <button class="btn btn-soft small" id="todo-j">✍️ Diario</button>'}${left ? ` <span class="muted small">${left} tarjetas para tu objetivo</span>` : ''}</div>`;
@@ -589,7 +638,7 @@ function renderCard(v, card) {
         <button class="btn btn-ghost small" id="lvl">${P.level === 'easy' ? '💪 Quitar pistas' : '💡 Pistas'}</button>
       </div>
       <input id="answer" class="answer" placeholder="Escribe la traducción en francés…" autocomplete="off" autocorrect="off"
-             autocapitalize="off" spellcheck="false" enterkeyhint="done" lang="fr">
+             autocapitalize="off" spellcheck="false" enterkeyhint="done" lang="${LANG}">
       <div id="feedback"></div>
       <div id="actions" class="row between actions"></div>
     </div>`;
@@ -739,8 +788,8 @@ RENDER.list = function renderList() {
       <summary>➕ Añadir frase manualmente</summary>
       <div class="col" style="margin-top:14px">
         <div><label class="lbl">Español</label><input class="field" id="a-es"></div>
-        <div><label class="lbl">Français</label><input class="field" id="a-fr" lang="fr" autocapitalize="off"></div>
-        <div><label class="lbl">Alternativas (separadas por ;)</label><input class="field" id="a-alt" lang="fr" autocapitalize="off"></div>
+        <div><label class="lbl">${L_().name}</label><input class="field" id="a-fr" lang="${LANG}" autocapitalize="off"></div>
+        <div><label class="lbl">Alternativas (separadas por ;)</label><input class="field" id="a-alt" lang="${LANG}" autocapitalize="off"></div>
         <div><label class="lbl">Nota (opcional)</label><input class="field" id="a-note"></div>
         <div><label class="lbl">Tema (opcional)</label><input class="field" id="a-topic"></div>
         <div><button class="btn btn-grad" id="a-add">Añadir</button></div>
@@ -763,7 +812,7 @@ RENDER.list = function renderList() {
 };
 function filteredCards() {
   const q = normalize(L.q);
-  return state.cards.filter(c => (L.status === 'all' || c.status === L.status) && (!L.topic || c.topic === L.topic) && (L.cefr === 'all' || levelOf(c) === L.cefr) &&
+  return langCards().filter(c => (L.status === 'all' || c.status === L.status) && (!L.topic || c.topic === L.topic) && (L.cefr === 'all' || levelOf(c) === L.cefr) &&
     (!q || normalize(`${c.es} ${c.fr} ${c.topic} ${(c.alt || []).join(' ')}`).includes(q)))
     .sort((a, b) => (b.last_practiced || '').localeCompare(a.last_practiced || ''));
 }
@@ -809,6 +858,20 @@ const bankRemaining = () => { const have = new Set(state.cards.map(c => normaliz
 RENDER.suggest = function renderSuggest() {
   updateHeader();
   const v = $('#view-suggest');
+  if (LANG !== 'fr') {                                   // no phrase bank yet for other languages: only file import
+    v.innerHTML = `<div class="card col"><div style="font-size:1.4rem;font-weight:800">📄 Importar frases (${esc(L_().name)})</div>
+        <div class="muted small">Una frase por línea: <b>español ; ${esc(L_().es)} ; nota ; tema ; alternativas separadas por |</b>. Solo las dos primeras columnas son obligatorias.</div>
+        <label class="btn btn-soft file-btn" style="width:fit-content">📂 Elegir archivo<input type="file" id="imp-file" accept=".txt,.csv,.tsv,text/plain,text/csv"></label></div>
+      <div class="row between" style="margin:18px 0 10px" id="res-head"></div><div class="col" id="results"></div>`;
+    $('#imp-file', v).onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const items = parseImport(decodeFile(await f.arrayBuffer())); if (!items.length) toast(`No se encontraron frases en ${f.name}`);
+        SG.results = items.map(i => ({ ...i, source: 'import' })); SG.title = `frases en ${f.name}`; renderResults(); }
+      catch (err) { console.error(err); toast('No se pudo leer el archivo'); }
+      e.target.value = '';
+    };
+    renderResults(); return;
+  }
   v.innerHTML = `
     <div class="card col">
       <div style="font-size:1.4rem;font-weight:800">✨ Frases nuevas del banco</div>
@@ -883,9 +946,11 @@ function addResult(i, btn, quiet = false) {
 // ------------------------------------------------------------------ ORAL (défi oral: prompt + questions + timer + recorder)
 const DEFIS = window.DEFIS || [];
 const O = { day: null, seconds: 180, left: 180, timer: null, running: false, recorder: null, chunks: [], audioUrl: null, words: null };
+const onlyFrench = (v, what) => { v.innerHTML = `<div class="card col" style="align-items:center;text-align:center"><div style="font-size:2.2rem">🇫🇷</div><b>${what} está disponible solo en francés por ahora.</b><div class="muted small">Cambia de idioma con el botón ${esc(L_().badge)} de arriba.</div></div>`; };
 RENDER.oral = function renderOral() {
   updateHeader();
   const v = $('#view-oral');
+  if (LANG !== 'fr') return onlyFrench(v, 'El reto oral');
   if (O.day == null) O.day = (DEFIS.find(d => !(state.defis[d.day] || []).length) || DEFIS[0] || {}).day;
   const d = DEFIS.find(x => x.day === O.day);
   if (!d) { v.innerHTML = '<div class="card muted">No hay retos orales todavía.</div>'; return; }
@@ -1048,6 +1113,7 @@ function playModelThenMe(text) {
 RENDER.sounds = function renderSounds() {
   updateHeader();
   const v = $('#view-sounds');
+  if (LANG !== 'fr') return onlyFrench(v, 'La sección de sonidos');
   const s = SOUNDS.find(x => x.id === SN.id) || SOUNDS[0];
   if (!s) { v.innerHTML = '<div class="card muted">No hay contenido de sonidos.</div>'; return; }
   if (SN.mode === 'listen' && !s.pairs.length) SN.mode = 'repeat';
@@ -1179,18 +1245,20 @@ const jTypeKey = raw => { const t = stripAccents(normalize(raw || '')); return (
 const jTypeLabel = k => (J_TYPES.find(x => x[0] === k) || J_TYPES[J_TYPES.length - 1])[1];
 const J = { month: null, sel: null, editing: false, pasteOpen: false, recOpen: null, reroll: {}, mood: null };
 const jEntries = () => state.journal.entries;
-const jEntry = d => { const e = jEntries()[d]; return e && !e.deleted ? e : null; };
+const jKey = d => LANG === 'fr' ? d : `${LANG}:${d}`;          // French keeps the old keys (plain dates)
+const jMine = k => LANG === 'fr' ? !k.includes(':') : k.startsWith(LANG + ':');
+const jEntry = d => { const e = jEntries()[jKey(d)]; return e && !e.deleted ? e : null; };
 const dayBefore = iso => { const d = new Date(iso + 'T12:00:00'); d.setDate(d.getDate() - 1); return isoOf(d); };
 const longDate = iso => { const d = new Date(iso + 'T12:00:00'); return `${['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'][d.getDay()]} ${d.getDate()} de ${['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][d.getMonth()]}`; };
 const wordCount = t => (t.trim().match(/[\p{L}\p{N}'’-]+/gu) || []).length;
-function jSave(d, patch) { const e = Object.assign({}, jEntries()[d] || {}, patch, { updated: Date.now() }); delete e.deleted; jEntries()[d] = e; save(); }
+function jSave(d, patch) { const k = jKey(d), e = Object.assign({}, jEntries()[k] || {}, patch, { updated: Date.now() }); delete e.deleted; jEntries()[k] = e; save(); }
 function jPrompt(text, words = []) {
-  return `Soy hispanohablante y estoy aprendiendo francés (nivel B1–B2). Corrige este texto de mi diario.
+  return `Soy hispanohablante y estoy aprendiendo ${L_().es} (nivel ${CEFR[0]}–${CEFR[CEFR.length - 1]}). Corrige este texto de mi diario, escrito en ${L_().es}.
 
 Responde EXACTAMENTE con este formato, sin nada antes ni después:
 
 === CORREGIDO ===
-(el texto completo corregido, que suene natural en francés)
+(el texto completo corregido, que suene natural en ${L_().es})
 
 === FALLOS ===
 (una línea por fallo, con este formato: original | corrección | tipo | explicación breve en español)
@@ -1303,13 +1371,13 @@ function jHighlight(text, errors) {
 }
 function jRecurring() {
   const by = {};
-  Object.entries(jEntries()).forEach(([d, e]) => {
-    if (!e || e.deleted) return;
+  Object.entries(jEntries()).forEach(([k, e]) => {
+    if (!e || e.deleted || !jMine(k)) return;
+    const d = k.split(':').pop();
     (e.errors || []).forEach((x, i) => {
       if (x.ignored) return;
       const g = by[x.t] = by[x.t] || { n: 0, items: {} }; g.n++;
-      const k = normalize(x.o) + '→' + normalize(x.c);
-      const it = g.items[k] = g.items[k] || { o: x.o, c: x.c, e: x.e, n: 0, dates: [], ref: [d, i] }; it.n++; it.dates.push(d);
+      const key2 = normalize(x.o) + '→' + normalize(x.c); const it = g.items[key2] = g.items[key2] || { o: x.o, c: x.c, e: x.e, n: 0, dates: [], ref: [k, i] }; it.n++; it.dates.push(d);
     });
   });
   return Object.entries(by).map(([t, g]) => ({ t, n: g.n, items: Object.values(g.items).sort((a, b) => b.n - a.n || b.dates[b.dates.length - 1].localeCompare(a.dates[a.dates.length - 1])) })).sort((a, b) => b.n - a.n);
@@ -1359,12 +1427,12 @@ function seededShuffle(arr, seed) {           // deterministic shuffle so the 3 
 }
 function jWordPool() {
   const ok = c => !isExercise(c.es) && !/^(Otro )?[Ss]inónimo/.test(c.es) && c.fr.split(' ').length <= 4 && !/[.!?…]$/.test(c.fr) && levelOf(c) !== 'C1' && c.source !== 'diary';
-  const all = state.cards.filter(ok);
+  const all = langCards().filter(ok);
   const learning = all.filter(c => c.status !== LEARNED && c.history.length);   // seen but not mastered yet
   return learning.length >= 9 ? learning : all;
 }
 function jWords(date) {
-  const e = jEntries()[date];
+  const e = jEntries()[jKey(date)];
   if (e && Array.isArray(e.words) && e.words.length) return e.words.map(getCard).filter(Boolean);
   const pool = jWordPool(); return seededShuffle(pool, date + '|' + (J.reroll[date] || 0)).slice(0, 3);
 }
@@ -1389,14 +1457,14 @@ RENDER.journal = function renderJournal() {
   if (!J.sel) J.sel = today;
   if (!J.month) J.month = J.sel.slice(0, 7);
   const e = jEntry(J.sel), editing = J.editing || !e || !e.text;
-  const curMood = (jEntries()[J.sel] && !jEntries()[J.sel].deleted && jEntries()[J.sel].mood) || 0;
+  const curMood = (jEntry(J.sel) || {}).mood || 0;
   const words = jWords(J.sel), wtext = editing ? null : (e ? e.text : '');
   const moodHtml = `<div class="mood-row" id="j-mood">${MOODS.map(([n, em, lbl]) => `<button data-mood="${n}" class="${curMood === n ? 'on' : ''}" title="${lbl}">${em}</button>`).join('')}</div>
     <div class="muted small" style="text-align:center;margin-top:-4px">${curMood ? moodOf(curMood)[2] : '¿Cómo fue tu día?'}</div>`;
   const wordsHtml = words.length ? `<div class="j-words"><div class="row between"><b>🎯 Tus 3 palabras del día</b>${!e || !e.text ? '<button class="btn btn-ghost small" id="j-reroll">🔀 Otras</button>' : ''}</div>
     <div class="word-chips">${words.map(c => { const used = jWordUsed(c, wtext != null ? wtext : ((e && e.text) || '')); return `<button class="wchip ${used ? 'used' : ''}" data-speak="${esc(c.fr)}" title="${esc(c.es)}">${used ? '✓ ' : ''}${esc(c.fr)}</button>`; }).join('')}</div>
     <div class="muted small">${words.map(c => esc(c.es)).join(' · ')}</div></div>` : '';
-  const written = Object.values(jEntries()).filter(x => x && !x.deleted).length;
+  const written = Object.entries(jEntries()).filter(([k, x]) => x && !x.deleted && x.text && jMine(k)).length;
   const stale = e && e.correctedFor && e.correctedFor !== e.text;
   const errs = e ? (e.errors || []) : [];
   const rec = jRecurring();
@@ -1405,8 +1473,8 @@ RENDER.journal = function renderJournal() {
     entryHtml = `
       <div style="font-weight:800">${J.sel === today ? 'Hoy' : esc(longDate(J.sel))} · ¿Qué hiciste ${J.sel === today ? 'ayer' : `el ${esc(longDate(dayBefore(J.sel)))}`}?</div>
       ${moodHtml}${wordsHtml}
-      <textarea class="field j-text" id="j-text" rows="9" lang="fr" spellcheck="true" autocorrect="off" autocapitalize="sentences" placeholder="Hier, je me suis levée à…">${esc((e && e.text) || '')}</textarea>
-      <div class="accent-keys">${['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ', '«', '»'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
+      <textarea class="field j-text" id="j-text" rows="9" lang="${LANG}" spellcheck="true" autocorrect="off" autocapitalize="sentences" placeholder="${esc(L_().ph)}">${esc((e && e.text) || '')}</textarea>
+      <div class="accent-keys">${[...L_().keys, ...(LANG === 'fr' ? ['«', '»'] : [])].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>
       <div class="row between"><span class="muted small" id="j-wc">${wordCount((e && e.text) || '')} palabras</span>
         <span class="row">${e && e.text ? '<button class="btn btn-ghost" id="j-cancel">Cancelar</button>' : ''}<button class="btn btn-grad" id="j-save">💾 Guardar</button></span></div>
       <div class="muted small">💡 Pon el teclado en francés para que el corrector ortográfico del móvil subraye las faltas.</div>`;
@@ -1473,7 +1541,7 @@ RENDER.journal = function renderJournal() {
     const c = $('#j-cancel', v); if (c) c.onclick = () => { J.editing = false; J.mood = null; RENDER.journal(); };
   }
   const ed = $('#j-edit', v); if (ed) ed.onclick = () => { J.editing = true; RENDER.journal(); };
-  const del = $('#j-del', v); if (del) del.onclick = () => { if (!confirm('¿Borrar esta entrada y su corrección?')) return; jEntries()[J.sel] = { deleted: true, updated: Date.now() }; save(); RENDER.journal(); };
+  const del = $('#j-del', v); if (del) del.onclick = () => { if (!confirm('¿Borrar esta entrada y su corrección?')) return; jEntries()[jKey(J.sel)] = { deleted: true, updated: Date.now() }; save(); RENDER.journal(); };
   const cp = $('#j-copy', v); if (cp) cp.onclick = async () => toast(await copyText(jPrompt(e.text, words.map(c => c.fr))) ? '📋 Copiado: pégalo en Claude' : 'No se pudo copiar: ábrelo en «Ver lo que se copia»');
   const ps = $('#j-paste', v); if (ps) ps.onclick = async () => { try { $('#j-reply', v).value = await navigator.clipboard.readText(); } catch { toast('El navegador no deja leer el portapapeles: mantén pulsado el cuadro y elige «Pegar»'); } };
   const ap = $('#j-apply', v); if (ap) ap.onclick = () => {
@@ -1526,7 +1594,7 @@ function gexAnswer(value) {
 function gexNext() { GX.idx++; Object.assign(GX, { answered: false, verdict: null, picked: null, opts: null }); RENDER.grammar(); }
 function gexBlank(q, fill, cls) { return esc(q).replace('____', fill != null ? `<span class="gx-fill ${cls || ''}">${esc(fill)}</span>` : '<span class="gx-blank">____</span>'); }
 function renderGex(v) {
-  const all = window.GRAMMAR || [];
+  const all = grammarAll();
   if (!GX.running) {                               // topic picker
     const list = all.filter(g => gexOf(g.id).length && (GR.lvl === 'all' || grLevels(g).includes(GR.lvl)));
     const groups = [...new Set(list.map(g => g.group))];
@@ -1578,8 +1646,8 @@ function renderGex(v) {
       <div class="gx-q">${gexBlank(item.q, shown, GX.answered ? (GX.verdict === 'ok' ? 'ok' : 'ko') : '')}</div>
       ${item.t === 'c'
         ? `<div class="gx-opts">${GX.opts.map(o => { const cls = !GX.answered ? '' : o === item.o[0] ? 'right' : o === GX.picked ? 'wrong' : 'dim'; return `<button class="gx-opt ${cls}" data-o="${esc(o)}" ${GX.answered ? 'disabled' : ''}>${esc(o)}</button>`; }).join('')}</div>`
-        : `<div class="row"><input class="field" id="gx-in" lang="fr" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Escribe la respuesta…" style="flex:1" ${GX.answered ? `readonly value="${esc(GX.picked)}"` : ''}>${GX.answered ? '' : '<button class="btn btn-grad" id="gx-check">✓</button>'}</div>
-           ${GX.answered ? '' : `<div class="accent-keys">${['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'].map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>`}`}
+        : `<div class="row"><input class="field" id="gx-in" lang="${LANG}" autocapitalize="off" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Escribe la respuesta…" style="flex:1" ${GX.answered ? `readonly value="${esc(GX.picked)}"` : ''}>${GX.answered ? '' : '<button class="btn btn-grad" id="gx-check">✓</button>'}</div>
+           ${GX.answered ? '' : `<div class="accent-keys">${L_().keys.map(k => `<button data-k="${k}">${k}</button>`).join('')}</div>`}`}
       ${fb}
       ${GX.answered ? `<div class="note"><span>💡</span><span>${esc(item.e)}</span></div><button class="btn btn-grad" id="gx-next" style="align-self:flex-end">Siguiente →</button>` : ''}
     </div>`;
@@ -1597,11 +1665,12 @@ function renderGex(v) {
 
 // ------------------------------------------------------------------ GRAMMAR (quick reference)
 const GR = { q: '', open: null, lvl: 'all', mode: 'ref' };
+const grammarAll = () => (window.GRAMMAR || []).filter(g => (g.lang || 'fr') === LANG);
 const grLevels = g => (g.level || 'B2').split('-');
 const grBadge = g => { const l = grLevels(g); return `<span class="chip lvl lvl-${l.length > 1 ? 'mix' : l[0]}" style="font-size:.7rem;padding:2px 8px;vertical-align:middle">${l.join('–')}</span>`; };
 RENDER.grammar = function renderGrammar() {
   updateHeader();
-  const v = $('#view-grammar'), all = window.GRAMMAR || [];
+  const v = $('#view-grammar'), all = grammarAll();
   if (GR.mode === 'ex') return renderGex(v);
   const strip = h => h.replace(/<[^>]+>/g, ' ');
   const q = normalize(GR.q);
@@ -1656,9 +1725,9 @@ RENDER.data = function renderData() {
       <div><label class="lbl">Objetivo diario (respuestas)</label>
         <div class="seg" id="goal-seg" style="margin-top:6px">${[10, 20, 30, 50].map(n => `<button data-g="${n}" class="${st.dailyGoal === n ? 'on' : ''}">${n}</button>`).join('')}</div></div>
       ${canSpeak ? `<label class="check"><input type="checkbox" id="auto-speak" ${st.autoSpeak ? 'checked' : ''}> Leer la respuesta en voz alta al comprobar</label>
-        <div><label class="lbl">Voz francesa (${frVoices.length} en este dispositivo)</label>
+        <div><label class="lbl">Voz en ${L_().es} (${frVoices.length} en este dispositivo)</label>
           ${frVoices.length ? `<select class="search" id="voice-sel" style="margin-top:6px">${frVoices.map(v => `<option value="${esc(v.name)}" ${frVoice && v.name === frVoice.name ? 'selected' : ''}>${esc(v.name)} · ${esc(v.lang)}${v.localService === false ? ' · online' : ''}</option>`).join('')}</select>`
-            : '<div class="muted small">No hay ninguna voz francesa instalada. Mira abajo cómo añadir una.</div>'}</div>
+            : `<div class="muted small">No hay ninguna voz en ${L_().es} en este dispositivo${LANG === 'eu' ? ' (es lo normal: pocos sistemas traen voz en euskera), así que la app no leerá en voz alta.' : '. Mira abajo cómo añadir una.'}</div>`}</div>
         <div><label class="lbl">Velocidad</label>
           <div class="seg" id="speed-seg" style="margin-top:6px">${[[.8, 'Lenta'], [.9, 'Algo lenta'], [1, 'Normal'], [1.1, 'Rápida']].map(([n, l]) => `<button data-sp="${n}" class="${voicePref.speed === n ? 'on' : ''}">${l}</button>`).join('')}</div></div>
         <div class="row"><button class="btn btn-soft" id="test-voice">🔊 Probar voz</button><button class="btn btn-ghost" id="test-default">🔊 Probar voz por defecto</button></div>
@@ -1713,11 +1782,11 @@ RENDER.data = function renderData() {
     a.href = URL.createObjectURL(blob); a.download = 'recordatorio-french-trainer.ics'; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 60000); toast('📅 Abre el archivo para añadir el recordatorio');
   };
-  if ($('#test-voice')) $('#test-voice').onclick = () => speak('Bonjour ! Je voudrais un croissant et un café, s’il vous plaît.');
-  if ($('#test-default')) $('#test-default').onclick = () => { const keep = frVoice; frVoice = null; speak('Bonjour ! Ceci est la voix par défaut.'); frVoice = keep; };
+  if ($('#test-voice')) $('#test-voice').onclick = () => speak(TEST_PHRASE[LANG]);
+  if ($('#test-default')) $('#test-default').onclick = () => { const keep = frVoice; frVoice = null; speak(TEST_PHRASE[LANG]); frVoice = keep; };
   if ($('#diag-refresh')) $('#diag-refresh').onclick = () => { RENDER.data(); const d = $('#voice-diag'); if (d) { d.open = true; d.scrollIntoView({ block: 'start' }); } };
-  if ($('#voice-sel')) $('#voice-sel').onchange = e => { voicePref.name = e.target.value; badVoices.delete(voicePref.name); saveVoicePref(); frVoice = frVoices.find(v => v.name === voicePref.name) || frVoice; speak('Bonjour ! Comment ça va ?'); };
-  if ($('#speed-seg')) $('#speed-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; voicePref.speed = +b.dataset.sp; saveVoicePref(); RENDER.data(); speak('Bonjour ! Comment ça va ?'); };
+  if ($('#voice-sel')) $('#voice-sel').onchange = e => { setVoiceName(e.target.value); badVoices.delete(e.target.value); frVoice = frVoices.find(v => v.name === e.target.value) || frVoice; speak(TEST_PHRASE[LANG]); };
+  if ($('#speed-seg')) $('#speed-seg').onclick = e => { const b = e.target.closest('button'); if (!b) return; voicePref.speed = +b.dataset.sp; saveVoicePref(); RENDER.data(); speak(TEST_PHRASE[LANG]); };
   $('#export').onclick = exportData;
   $('#imp-json').onchange = importData;
   $('#check-update').onclick = forceUpdate;
@@ -1799,7 +1868,7 @@ function mergeStates(local, remote) {
   let cards = [...byId.values()].filter(c => !(deleted[c.id] >= (c.updated || 0)));
   const byKey = new Map(); // same phrase with different ids (e.g. imported on one device): keep the most practised
   for (const c of cards) {
-    const k = normalize(c.es) + '|' + normalize(c.fr), o = byKey.get(k);
+    const k = langOf(c) + '|' + normalize(c.es) + '|' + normalize(c.fr), o = byKey.get(k);
     if (!o || c.history.length > o.history.length || (c.history.length === o.history.length && (c.updated || 0) > (o.updated || 0))) byKey.set(k, c);
   }
   cards = [...byKey.values()];
