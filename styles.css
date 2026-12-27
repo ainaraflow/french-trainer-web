@@ -414,3 +414,5 @@ html[data-lang="tr"] { --la1: #3fd1c6; --la2: #0b7a83; --la-shadow: rgba(11,122,
 .tcf-gc { font-size: .74rem; font-weight: 800; border-radius: 8px; padding: 5px 0 3px; background: #f6f5fb; color: #3a3556; display: flex; flex-direction: column; line-height: 1.1; }
 .tcf-gc small { font-weight: 600; font-size: .6rem; color: #8a84a8; }
 .tcf-gc.hi { outline: 2px solid #2f55c4; outline-offset: -2px; }
+.tcf-now { display: flex; flex-direction: column; gap: 3px; padding: 8px 0; border-bottom: 1px solid #f0eef8; }
+.tcf-today { align-self: flex-start; background: #f2efff; color: var(--primary); border-radius: 999px; padding: 5px 12px; font-size: .85rem; }

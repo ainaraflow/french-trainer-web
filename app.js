@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-27';
+const APP_VERSION = '2026-12-27b';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
@@ -231,6 +231,7 @@ function normalizeState(raw) {
     social: Object.assign({ name: '', publish: false, friends: [], challenges: [], updated: 0 }, raw.social && typeof raw.social === 'object' ? raw.social : {}),
     journal: { entries: raw.journal && raw.journal.entries && typeof raw.journal.entries === 'object' ? raw.journal.entries : {} },
     tcf: { log: raw.tcf && raw.tcf.log && typeof raw.tcf.log === 'object' ? raw.tcf.log : {},
+      days: raw.tcf && raw.tcf.days && typeof raw.tcf.days === 'object' ? raw.tcf.days : {},
       goal: Object.assign({ main: 'B2', stretch: 'C1', updated: 0 }, raw.tcf && raw.tcf.goal || {}) },
   };
 }
@@ -1601,6 +1602,23 @@ const TCF_LINKS = {
   ce: [['Ejemplos oficiales (FEI)', 'https://www.france-education-international.fr/test/exemples-epreuves-tcf'], ['TV5Monde · TCF', 'https://apprendre.tv5monde.com/fr/tcf']],
 };
 const TCF_SRC = { fei: 'Ejemplos oficiales (FEI)', tv5: 'TV5Monde', app: 'La Parlotte', book: 'Libro o manual', exam: 'Examen real', other: 'Otro' };
+const TCF_DEV = (() => { try { let d = localStorage.getItem('ft_dev_v1'); if (!d) { d = uid(); localStorage.setItem('ft_dev_v1', d); } return d; } catch { return 'dev'; } })();
+// all devices summed per date: { '2026-12-27': { co: { B2: [n, ok, nNew, okNew] } } }
+function tcfDays() {
+  const out = {};
+  for (const [k, e] of Object.entries(state.tcf.days)) {
+    const d = k.split('|')[0], o = out[d] = out[d] || {};
+    for (const sec of ['co', 'st', 'ce']) for (const [l, c] of Object.entries(e[sec] || {})) { const t = (o[sec] = o[sec] || {})[l] = o[sec][l] || [0, 0, 0, 0]; c.forEach((x, i) => t[i] += x); }
+  }
+  return out;
+}
+const tcfSum = (o, lvls) => Object.entries(o || {}).filter(([l]) => !lvls || lvls.includes(l)).reduce((t, [, c]) => t.map((x, i) => x + c[i]), [0, 0, 0, 0]);
+// indicative level from recent answers: climb A1 → C2 while each level with ≥ 3 answers stays at ≥ 60 %
+function tcfEstimate(byLvl) {
+  let best = null;
+  for (const l of TCF_LV) { const c = byLvl[l]; if (!c || c[0] < 3) continue; if (c[1] / c[0] >= 0.6) best = l; else break; }
+  return best;
+}
 const TCF_COL = { co: '#7c6cf2', st: '#e0609b', ce: '#1fa39b' };
 const tcfPtsLevel = p => p <= 100 ? 'A1 no alcanzado' : TCF_LV[Math.min(5, Math.floor(p / 100) - 1)] || 'A1';
 const tcfGoalPts = l => (TCF_LV.indexOf(l) + 1) * 100;
@@ -1678,6 +1696,12 @@ function tcfAnswer(opt) {
   const bump = (o, k) => { const t = o[k] = o[k] || { n: 0, ok: 0 }; t.n++; if (ok) t.ok++; };
   bump((tcfStats.lv = tcfStats.lv || {})[T.sec] = tcfStats.lv[T.sec] || {}, item.lvl);
   if (item.tp) bump(tcfStats.tp = tcfStats.tp || {}, T.sec + '.' + item.tp);
+  // daily score (synced): [answered, correct, answered first time, correct first time] per section and level
+  const seen = tcfStats.seen = tcfStats.seen || {}, qk = T.sec + T.queue[T.idx], fresh = !seen[qk]; seen[qk] = 1;
+  const day = state.tcf.days[todayIso() + '|' + TCF_DEV] = state.tcf.days[todayIso() + '|' + TCF_DEV] || {};
+  const cell = (day[T.sec] = day[T.sec] || {})[item.lvl] = day[T.sec][item.lvl] || [0, 0, 0, 0];
+  cell[0]++; if (ok) cell[1]++; if (fresh) { cell[2]++; if (ok) cell[3]++; }
+  day.updated = Date.now(); save();
   saveTcf();
   if (T.mode === 'sim') { tcfNext(); return; }
   navigator.vibrate?.(ok ? 30 : [60, 40, 60]); RENDER.tcf();
@@ -1802,8 +1826,32 @@ function tcfProgress(v) {
   const tagLabel = t => { const [sec, k] = t.split('.'); return `${TCF_SECS[sec] ? TCF_SECS[sec].ico : ''} ${esc((TCF_TAGS[sec] || {})[k] || k)}`; };
   const topics = Object.entries(tcfStats.tp || {}).filter(([, t]) => t.n >= 2).map(([k, t]) => [k, t, Math.round(100 * t.ok / t.n)]).sort((a, b) => a[2] - b[2]);
   const lvStats = tcfStats.lv || {};
+  const days = tcfDays(), dates = Object.keys(days).sort(), today = todayIso();
+  const since = isoOf(new Date(Date.now() - 13 * 864e5)), win = {};   // last 14 days, summed per section and level
+  dates.filter(d => d >= since).forEach(d => ['co', 'st', 'ce'].forEach(x => Object.entries(days[d][x] || {}).forEach(([l, c]) => { const t = (win[x] = win[x] || {})[l] = win[x][l] || [0, 0, 0, 0]; c.forEach((y, i) => t[i] += y); })));
+  const pc = c => c[0] ? Math.round(100 * c[1] / c[0]) : null;
+  const status = (x, l) => { const c = (win[x] || {})[l] || [0, 0]; if (c[0] < 5) return `<span class="muted">${l}: pocas preguntas aún</span>`; const p = pc(c); return `${p >= 70 ? '✅' : p >= 50 ? '🟠' : '🔴'} ${l}: <b>${p} %</b> <span class="muted">(${c[1]}/${c[0]})</span>`; };
+  const todayT = ['co', 'st', 'ce'].map(x => tcfSum((days[today] || {})[x])).reduce((t, c) => t.map((y, i) => y + c[i]), [0, 0, 0, 0]);
+  const dayRows = dates.slice(-30).map(d => { const r = { d }; ['co', 'st', 'ce'].forEach(x => { const c = tcfSum((days[d] || {})[x], glv); if (c[0] >= 2) r[x] = pc(c); }); return r; }).filter(r => ['co', 'st', 'ce'].some(x => r[x] != null));
+  const glvTxt = glv.length > 1 ? `${glv[0]}–${glv[glv.length - 1]}` : glv[0];
   v.innerHTML = tcfSegHtml() + `
     <div class="card col">
+      <div class="row between"><b>📍 Dónde estás ahora</b><span class="muted small">últimos 14 días en la app</span></div>
+      ${Object.keys(win).length ? ['co', 'st', 'ce'].map(x => { const est = win[x] ? tcfEstimate(win[x]) : null, tot = tcfSum(win[x]); return `<div class="tcf-now">
+        <div class="row between"><b>${TCF_SECS[x].ico} ${TCF_SECS[x].es}</b><span class="chip lvl ${est ? 'lvl-' + est : ''}" style="${est ? '' : 'background:#f0eef8;color:#8a84a8'}">${est || '—'}</span></div>
+        ${tot[0] ? `<div class="small">${status(x, goal.main)}${goal.stretch !== goal.main ? ` &nbsp;·&nbsp; ${status(x, goal.stretch)}` : ''}</div><div class="small muted">${tot[0]} respuestas · ${pc(tot)} % en total</div>` : '<div class="small muted">Sin práctica en estos días.</div>'}
+      </div>`; }).join('') + `<div class="muted small">La etiqueta es el nivel más alto que superas con al menos un 60 % de aciertos (contando desde A1). Es orientativo: no equivale a los puntos del examen.</div>` : '<div class="muted small">Cuando entrenes o hagas un simulacro, aquí verás tu nivel estimado en cada prueba y cómo vas en tu objetivo.</div>'}
+      ${todayT[0] ? `<div class="tcf-today">Hoy: <b>${todayT[1]}/${todayT[0]}</b> (${pc(todayT)} %)</div>` : ''}
+    </div>
+    <div class="card col" style="margin-top:12px">
+      <b>📅 Día a día · aciertos en ${glvTxt}</b>
+      ${dayRows.length ? tcfLegend() + tcfChart(dayRows, { min: 0, max: 100, lines: [[70, '70 %', '#9a94b8'], [50, '', '#d9d4ea']], fmt: y => y + '%' }) + `<div class="muted small">Solo cuentan las preguntas de tu objetivo (${glvTxt}), así un día con preguntas fáciles no infla el resultado.</div>` : `<div class="muted small">Todavía no hay días con preguntas de ${glvTxt}. Usa «🎯 Solo ${glvTxt}» o el mini simulacro.</div>`}
+      ${dates.length ? `<details class="voice-help"><summary class="small">Ver cada día</summary><div class="tcf-hist">${dates.slice().reverse().slice(0, 30).map(d => { const o = days[d], all = ['co', 'st', 'ce'].map(x => tcfSum(o[x])).reduce((t, c) => t.map((y, i) => y + c[i]), [0, 0, 0, 0]), rep = all[0] - all[2];
+        return `<div class="tcf-entry"><div class="row between small"><b>${formatDate(d)}</b><span><b>${all[1]}/${all[0]}</b> · ${pc(all)} %</span></div>
+          <div class="small">${['co', 'st', 'ce'].filter(x => o[x]).map(x => { const c = tcfSum(o[x]), g = tcfSum(o[x], glv); return `${TCF_SECS[x].ico} ${c[1]}/${c[0]}${g[0] ? ` <span class="muted">(${glvTxt}: ${pc(g)} %)</span>` : ''}`; }).join(' &nbsp; ')}</div>
+          ${rep ? `<div class="small muted">${rep} de ${all[0]} eran preguntas ya vistas · primera vez: ${all[2] ? pc([all[2], all[3]]) + ' %' : '—'}</div>` : ''}</div>`; }).join('')}</div></details>` : ''}
+    </div>
+    <div class="card col" style="margin-top:12px">
       <div class="row between"><b>🎯 Objetivo</b><span class="muted small">puntuación TCF por prueba</span></div>
       <div class="row wrap" style="gap:8px;align-items:center">
         <span class="small">Seguro</span><select class="field tcf-sel" id="tcf-g1">${TCF_LV.slice(1).map(l => `<option ${l === goal.main ? 'selected' : ''}>${l}</option>`).join('')}</select>
@@ -2228,6 +2276,9 @@ function mergeStates(local, remote) {
     tcf: { log: (() => { const out = Object.assign({}, remote.tcf.log);
       for (const [k, e] of Object.entries(local.tcf.log)) if (!out[k] || (e.updated || 0) >= (out[k].updated || 0)) out[k] = e;
       return out; })(),
+      days: (() => { const out = Object.assign({}, remote.tcf.days);   // key = «fecha|dispositivo», so two phones never overwrite each other
+        for (const [k, e] of Object.entries(local.tcf.days)) if (!out[k] || (e.updated || 0) >= (out[k].updated || 0)) out[k] = e;
+        return out; })(),
       goal: (local.tcf.goal.updated || 0) >= (remote.tcf.goal.updated || 0) ? local.tcf.goal : remote.tcf.goal },
   };
 }
