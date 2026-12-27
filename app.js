@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-21';
+const APP_VERSION = '2026-12-27';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
@@ -230,6 +230,8 @@ function normalizeState(raw) {
     deleted: raw.deleted && typeof raw.deleted === 'object' ? raw.deleted : {},
     social: Object.assign({ name: '', publish: false, friends: [], challenges: [], updated: 0 }, raw.social && typeof raw.social === 'object' ? raw.social : {}),
     journal: { entries: raw.journal && raw.journal.entries && typeof raw.journal.entries === 'object' ? raw.journal.entries : {} },
+    tcf: { log: raw.tcf && raw.tcf.log && typeof raw.tcf.log === 'object' ? raw.tcf.log : {},
+      goal: Object.assign({ main: 'B2', stretch: 'C1', updated: 0 }, raw.tcf && raw.tcf.goal || {}) },
   };
 }
 function initialState() { return normalizeState({ session_count: 0, cards: clone(window.SEED_CARDS || []), packs: ['base'] }); }
@@ -476,14 +478,22 @@ let activeTab = 'practice';
 const RENDER = {};
 function showTab(name) {
   if (activeTab === 'sounds' && name !== 'sounds' && typeof stopSndMedia === 'function') stopSndMedia();
+  if (activeTab === 'tcf' && name !== 'tcf' && T.mode === 'sim' && !confirm('Hay un simulacro del TCF en curso. ¿Salir y perderlo?')) return;
+  if (activeTab === 'tcf' && name !== 'tcf') { clearInterval(T.timer); if (T.mode === 'sim') T.mode = 'home'; }
   activeTab = name;
-  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+  const tabName = name === 'sounds' ? 'oral' : name;   // Sonidos vive dentro de la pestaña Oral
+  document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
   $('#go-settings').classList.toggle('on', name === 'data');
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
   RENDER[name]();
   window.scrollTo({ top: 0 });
 }
 $('#go-settings').addEventListener('click', () => showTab('data'));
+function speakSeg(v, cur) {
+  if (LANG !== 'fr') return;
+  v.insertAdjacentHTML('afterbegin', `<div class="seg" id="speak-seg" style="margin-bottom:12px">${[['oral', '🎤 Reto oral'], ['sounds', '🗣️ Sonidos']].map(([k, l]) => `<button data-sp="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div>`);
+  $('#speak-seg', v).onclick = e => { const b = e.target.closest('button'); if (b && b.dataset.sp !== activeTab) showTab(b.dataset.sp); };
+}
 function setLang(l) {
   if (!LANGS[l] || l === LANG) return;
   LANG = l; try { localStorage.setItem(LANG_KEY, l); } catch {}
@@ -1567,6 +1577,322 @@ RENDER.journal = function renderJournal() {
   v.querySelectorAll('details.j-rec').forEach(d => d.addEventListener('toggle', () => { if (d.open) J.recOpen = d.dataset.rt; }));
 };
 
+// ------------------------------------------------------------------ TCF (tout public: 3 pruebas obligatorias en QCM)
+const TCFD = window.TCF || { co: [], st: [], ce: [] };
+const TCF_KEY = 'ft_tcf_v1';
+let tcfStats = (() => { try { return JSON.parse(localStorage.getItem(TCF_KEY)) || {}; } catch { return {}; } })();
+const saveTcf = () => { try { localStorage.setItem(TCF_KEY, JSON.stringify(tcfStats)); } catch {} };
+const TCF_SECS = {
+  co: { name: 'Compréhension orale', es: 'Comprensión oral', ico: '🎧', real: '29 preguntas · 25 min', sim: 12, min: 12 },
+  st: { name: 'Maîtrise des structures de la langue', es: 'Estructuras de la lengua', ico: '🧩', real: '18 preguntas · 15 min', sim: 12, min: 10 },
+  ce: { name: 'Compréhension écrite', es: 'Comprensión escrita', ico: '📄', real: '29 preguntas · 45 min', sim: 12, min: 18 },
+};
+const TCF_LV = ['A1', 'A2', 'B1', 'B2', 'C1', 'C2'];
+const T = { mode: 'home', view: 'practice', form: null, goalOnly: false, sec: null, queue: [], idx: 0, picked: null, opts: null, answers: [], plays: 0, timer: null, left: 0, simSecs: [], simRes: {} };
+// «¿Dónde fallamos?»: the same tags are used for the app's structure questions and for results logged by hand
+const TCF_TAGS = {
+  co: { num: 'Números, horas y fechas', det: 'Detalles concretos', gen: 'Idea general', int: 'Intención u opinión del hablante', spd: 'Velocidad o acento', lex: 'Vocabulario', opt: 'Opciones muy parecidas' },
+  st: { verbos: 'Tiempos verbales y «si»', subj: 'Subjuntivo', pron: 'Pronombres (en, y, le…)', rel: 'Relativos (qui, que, dont, lequel…)', det: 'Artículos y determinantes', prep: 'Preposiciones', conn: 'Conectores', acc: 'Concordancia del participio', neg: 'Negación', synt: 'Estructuras avanzadas (inversión, ne explétif…)', lex: 'Vocabulario y registro' },
+  ce: { lex: 'Vocabulario', main: 'Idea principal', det: 'Detalles concretos', inf: 'Inferencia u opinión del autor', long: 'Textos largos', time: 'Me faltó tiempo' },
+};
+const TCF_LINKS = {
+  co: [['Ejemplos oficiales (FEI)', 'https://www.france-education-international.fr/test/exemples-epreuves-tcf'], ['TV5Monde · TCF', 'https://apprendre.tv5monde.com/fr/tcf'], ['RFI Français facile', 'https://francaisfacile.rfi.fr/fr']],
+  st: [['Ejemplos oficiales (FEI)', 'https://www.france-education-international.fr/test/exemples-epreuves-tcf']],
+  ce: [['Ejemplos oficiales (FEI)', 'https://www.france-education-international.fr/test/exemples-epreuves-tcf'], ['TV5Monde · TCF', 'https://apprendre.tv5monde.com/fr/tcf']],
+};
+const TCF_SRC = { fei: 'Ejemplos oficiales (FEI)', tv5: 'TV5Monde', app: 'La Parlotte', book: 'Libro o manual', exam: 'Examen real', other: 'Otro' };
+const TCF_COL = { co: '#7c6cf2', st: '#e0609b', ce: '#1fa39b' };
+const tcfPtsLevel = p => p <= 100 ? 'A1 no alcanzado' : TCF_LV[Math.min(5, Math.floor(p / 100) - 1)] || 'A1';
+const tcfGoalPts = l => (TCF_LV.indexOf(l) + 1) * 100;
+const tcfLog = () => Object.entries(state.tcf.log).filter(([, e]) => e && !e.deleted).map(([id, e]) => Object.assign({ id }, e)).sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.updated || 0) - (b.updated || 0));
+const tcfGoalLevels = () => { const g = state.tcf.goal, a = TCF_LV.indexOf(g.main), b = Math.max(a, TCF_LV.indexOf(g.stretch)); return TCF_LV.slice(a, b + 1); };
+// app simulations saved before the progress log existed → move them into the (synced) log once
+setTimeout(() => { if (!(tcfStats.sims && tcfStats.sims.length && !tcfStats.migrated)) return;
+  tcfStats.sims.forEach((e, k) => { const s = {}; ['co', 'st', 'ce'].forEach(x => { if (e[x]) s[x] = { ok: e[x][0], n: e[x][1], lvl: e[x][2] }; });
+    state.tcf.log['app' + k + uid()] = { d: e.date, src: 'app', s, tags: [], note: 'Mini simulacro', updated: Date.now() }; });
+  tcfStats.migrated = true; saveTcf(); save();
+}, 0);
+function tcfPick(sec, n) {
+  // like the real test: questions get harder (A1 → C2); a few of each level, shuffled inside each level
+  const by = TCF_LV.map(l => shuffle(TCFD[sec].map((x, i) => ({ x, i })).filter(o => o.x.lvl === l)));
+  if (!n || n >= TCFD[sec].length) return by.flat().map(o => o.i);
+  const out = []; let k = 0;
+  while (out.length < n && by.some(b => b.length)) { const b = by[k % by.length]; if (b.length) out.push(b.shift()); k++; }
+  return out.sort((a, b) => TCF_LV.indexOf(a.x.lvl) - TCF_LV.indexOf(b.x.lvl)).map(o => o.i);
+}
+function tcfVoices() {
+  const vs = canSpeak ? speechSynthesis.getVoices().filter(v => /^fr/i.test(v.lang)).sort((a, b) => voiceScore(b) - voiceScore(a)) : [];
+  const a = vs[0] || null, b = vs.find(v => v !== a && v.name.split(' ')[0] !== (a && a.name.split(' ')[0])) || vs[1] || a;
+  return { A: a, B: b, N: a };
+}
+function tcfPlay(lines, rate = 0.95) {
+  if (!canSpeak) return toast('Este navegador no puede leer en voz alta');
+  const v = tcfVoices(); speechSynthesis.cancel();
+  setTimeout(() => lines.forEach(([who, txt]) => {
+    const u = new SpeechSynthesisUtterance(txt), voice = v[who] || v.A;
+    u.lang = voice ? voice.lang : 'fr-FR'; if (voice) u.voice = voice; u.rate = rate; speechSynthesis.speak(u);
+  }), 120);
+}
+function tcfStart(mode, sec, goalOnly = false) {
+  clearInterval(T.timer); speechSynthesis && speechSynthesis.cancel();
+  Object.assign(T, { mode, sec, goalOnly, idx: 0, picked: null, opts: null, answers: [], plays: 0 });
+  if (mode === 'train') { const lv = tcfGoalLevels(); T.queue = tcfPick(sec).filter(i => !goalOnly || lv.includes(TCFD[sec][i].lvl)); }
+  if (mode === 'sim') { T.simSecs = ['co', 'st', 'ce']; T.simRes = {}; tcfSimSection(); return; }
+  RENDER.tcf();
+}
+function tcfSimSection() {
+  T.sec = T.simSecs.shift(); T.queue = tcfPick(T.sec, TCF_SECS[T.sec].sim); T.idx = 0; T.answers = []; T.picked = null; T.opts = null; T.plays = 0;
+  T.left = TCF_SECS[T.sec].min * 60; clearInterval(T.timer);
+  T.timer = setInterval(() => {
+    T.left--; const el = $('#tcf-time'); if (el) el.textContent = fmtTime(Math.max(0, T.left));
+    if (T.left <= 0) { clearInterval(T.timer); toast('⏰ Tiempo agotado en esta prueba'); tcfEndSimSection(); }
+  }, 1000);
+  RENDER.tcf();
+}
+function tcfEndSimSection() {
+  clearInterval(T.timer); speechSynthesis && speechSynthesis.cancel();
+  T.simRes[T.sec] = T.queue.map((qi, k) => ({ qi, ok: T.answers[k] === true }));
+  if (T.simSecs.length) tcfSimSection(); else { T.mode = 'simEnd'; tcfSaveSim(); RENDER.tcf(); }
+}
+function tcfLevel(res, sec) {
+  // indicative only: highest level reached while keeping ≥ 50 % at that level and all lower ones
+  let best = 'A1 no alcanzado';
+  for (const l of TCF_LV) {
+    const items = res.filter(r => TCFD[sec][r.qi].lvl === l); if (!items.length) continue;
+    if (items.filter(r => r.ok).length / items.length >= 0.5) best = l; else break;
+  }
+  return best;
+}
+function tcfSaveSim() {
+  const entry = { date: todayIso() };
+  for (const s of Object.keys(T.simRes)) { const r = T.simRes[s]; entry[s] = [r.filter(x => x.ok).length, r.length, tcfLevel(r, s)]; }
+  const sx = {}; ['co', 'st', 'ce'].forEach(x => { if (entry[x]) sx[x] = { ok: entry[x][0], n: entry[x][1], lvl: entry[x][2] }; });
+  const tags = [...new Set(Object.entries(T.simRes).flatMap(([x, r]) => r.filter(o => !o.ok && TCFD[x][o.qi].tp).map(o => x + '.' + TCFD[x][o.qi].tp)))];
+  state.tcf.log[uid() + uid()] = { d: entry.date, src: 'app', s: sx, tags, note: 'Mini simulacro', updated: Date.now() }; save();
+}
+function tcfAnswer(opt) {
+  if (T.picked != null) return;
+  const item = TCFD[T.sec][T.queue[T.idx]], ok = opt === item.o[0];
+  T.picked = opt; T.answers[T.idx] = ok;
+  const st = tcfStats[T.sec] = tcfStats[T.sec] || { n: 0, ok: 0 }; st.n++; if (ok) st.ok++;
+  const bump = (o, k) => { const t = o[k] = o[k] || { n: 0, ok: 0 }; t.n++; if (ok) t.ok++; };
+  bump((tcfStats.lv = tcfStats.lv || {})[T.sec] = tcfStats.lv[T.sec] || {}, item.lvl);
+  if (item.tp) bump(tcfStats.tp = tcfStats.tp || {}, T.sec + '.' + item.tp);
+  saveTcf();
+  if (T.mode === 'sim') { tcfNext(); return; }
+  navigator.vibrate?.(ok ? 30 : [60, 40, 60]); RENDER.tcf();
+}
+function tcfNext() {
+  T.idx++; T.picked = null; T.opts = null; T.plays = 0; speechSynthesis && speechSynthesis.cancel();
+  if (T.idx >= T.queue.length) { if (T.mode === 'sim') return tcfEndSimSection(); T.mode = 'trainEnd'; }
+  RENDER.tcf();
+}
+RENDER.tcf = function renderTcf() {
+  updateHeader();
+  const v = $('#view-tcf');
+  if (LANG !== 'fr') return onlyFrench(v, 'La preparación del TCF');
+  if (T.mode === 'home') return T.view === 'progress' ? tcfProgress(v) : tcfPractice(v);
+  if (T.mode === 'trainEnd' || T.mode === 'simEnd') {
+    const blocks = T.mode === 'simEnd' ? Object.entries(T.simRes) : [[T.sec, T.queue.map((qi, k) => ({ qi, ok: T.answers[k] === true }))]];
+    v.innerHTML = `<div class="card col" style="align-items:center;text-align:center"><div style="font-size:2.4rem">🎓</div><b style="font-size:1.3rem">${T.mode === 'simEnd' ? 'Resultado del simulacro' : 'Fin del entrenamiento'}</b></div>
+      ${blocks.map(([s, r]) => `<div class="card col" style="margin-top:12px">
+        <div class="row between"><b>${TCF_SECS[s].ico} ${esc(TCF_SECS[s].name)}</b><b>${r.filter(x => x.ok).length} / ${r.length}</b></div>
+        <div class="muted small">Nivel orientativo: <b>${tcfLevel(r, s)}</b></div>
+        <details class="voice-help"><summary class="small">Ver preguntas</summary>${r.map(x => { const it = TCFD[s][x.qi]; return `<div class="j-err"><div>${x.ok ? '✅' : '❌'} <span class="chip lvl lvl-${it.lvl}" style="font-size:.65rem;padding:1px 6px">${it.lvl}</span> ${esc(it.q)}</div><div class="small">Correcta: <b>${esc(it.o[0])}</b>${it.e ? ` · ${esc(it.e)}` : ''}</div>${it.lines ? `<div class="small muted">« ${esc(it.lines.map(l => l[1]).join(' — '))} »</div>` : ''}</div>`; }).join('')}</details>
+      </div>`).join('')}
+      <div class="row center" style="margin-top:12px"><button class="btn btn-grad" id="tcf-home">← Volver al TCF</button></div>`;
+    $('#tcf-home', v).onclick = () => { T.mode = 'home'; RENDER.tcf(); };
+    return;
+  }
+  const item = TCFD[T.sec][T.queue[T.idx]], s = TCF_SECS[T.sec], sim = T.mode === 'sim';
+  if (!T.opts) T.opts = shuffle([...item.o]);
+  const answered = T.picked != null;
+  v.innerHTML = `
+    <div class="row between" style="margin-bottom:8px"><span class="pill">${s.ico} ${T.idx + 1} / ${T.queue.length}</span>
+      ${sim ? `<span class="pill">⏱️ <span id="tcf-time">${fmtTime(Math.max(0, T.left))}</span></span>` : ''}<button class="btn btn-ghost small" id="tcf-quit">✕ Salir</button></div>
+    <div class="progress"><div style="width:${Math.round(100 * T.idx / T.queue.length)}%"></div></div>
+    <div class="card col" style="margin-top:10px">
+      <div class="row" style="gap:6px"><span class="chip lvl lvl-${item.lvl}">${item.lvl}</span><span class="muted small">${esc(s.name)}</span></div>
+      ${item.lines ? `<div class="row center" style="margin:6px 0"><button class="btn btn-grad big-mic" id="tcf-play" ${sim && T.plays >= 1 ? 'disabled' : ''}>${sim && T.plays >= 1 ? '🔇 Ya escuchado' : '▶ Escuchar'}</button>${!sim ? '<button class="btn btn-ghost" id="tcf-slow">🐢 Lento</button>' : ''}</div>
+        ${answered ? `<div class="tcf-text">${item.lines.map(([w, t]) => `<div>${w === 'N' ? '' : `<b>${w === 'A' ? '—' : '—'}</b> `}${esc(t)}</div>`).join('')}</div>` : `<div class="muted small" style="text-align:center">${sim ? 'Solo puedes escucharlo una vez.' : 'Escucha y elige la respuesta. La transcripción aparece al responder.'}</div>`}` : ''}
+      ${item.text ? `<div class="tcf-text">${esc(item.text).replace(/\n/g, '<br>')}</div>` : ''}
+      <div class="tcf-q">${esc(item.q).replace('____', '<span class="gx-blank">____</span>')}</div>
+      <div class="tcf-opts">${T.opts.map((o, k) => { const cls = !answered || sim ? '' : o === item.o[0] ? 'right' : o === T.picked ? 'wrong' : 'dim'; return `<button class="tcf-opt ${cls}" data-o="${k}" ${answered ? 'disabled' : ''}><b>${'ABCD'[k]}</b> ${esc(o)}</button>`; }).join('')}</div>
+      ${answered && !sim ? `<div class="fb ${T.picked === item.o[0] ? 'fb-ok' : 'fb-ko'}">${T.picked === item.o[0] ? '✓ ¡Correcto!' : `✗ La respuesta correcta es: <b>${esc(item.o[0])}</b>`}${item.e ? `<div class="small" style="margin-top:4px">💡 ${esc(item.e)}</div>` : ''}</div>
+        <button class="btn btn-grad" id="tcf-next" style="align-self:flex-end">Siguiente →</button>` : ''}
+      ${sim ? '<button class="btn btn-ghost small" id="tcf-skip" style="align-self:flex-end">Saltar →</button>' : ''}
+    </div>`;
+  $('#tcf-quit', v).onclick = () => { if (sim && !confirm('¿Salir del simulacro? Se perderá el resultado.')) return; clearInterval(T.timer); speechSynthesis && speechSynthesis.cancel(); T.mode = 'home'; RENDER.tcf(); };
+  const pl = $('#tcf-play', v); if (pl) pl.onclick = () => { T.plays++; tcfPlay(item.lines); if (sim) { pl.disabled = true; pl.textContent = '🔊 Escuchando…'; } };
+  const sl = $('#tcf-slow', v); if (sl) sl.onclick = () => tcfPlay(item.lines, 0.75);
+  v.querySelectorAll('.tcf-opt').forEach(b => b.onclick = () => tcfAnswer(T.opts[+b.dataset.o]));
+  const nx = $('#tcf-next', v); if (nx) nx.onclick = tcfNext;
+  const sk = $('#tcf-skip', v); if (sk) sk.onclick = () => { T.answers[T.idx] = false; tcfNext(); };
+};
+
+const tcfSegHtml = () => `<div class="row center" style="margin-bottom:12px"><div class="seg" id="tcf-seg">${[['practice', '✏️ Practicar'], ['progress', '📈 Mi progreso']].map(([k, l]) => `<button data-tv="${k}" class="${T.view === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+function tcfBindSeg(v) { $('#tcf-seg', v).onclick = e => { const b = e.target.closest('button'); if (b) { T.view = b.dataset.tv; T.form = null; RENDER.tcf(); window.scrollTo({ top: 0 }); } }; }
+const tcfLinkHtml = ([t, u]) => `<a class="tcf-link" href="${u}" target="_blank" rel="noopener">${esc(t)} ↗</a>`;
+function tcfPractice(v) {
+  const pct = s => { const t = tcfStats[s]; return t && t.n ? `${Math.round(100 * t.ok / t.n)} % de aciertos (${t.n})` : 'sin empezar'; };
+  const lv = tcfGoalLevels(), lvTxt = lv.length > 1 ? `${lv[0]}–${lv[lv.length - 1]}` : lv[0];
+  const sims = tcfLog().filter(e => e.src === 'app').slice(-3).reverse();
+  v.innerHTML = tcfSegHtml() + `
+    <div class="card col">
+      <div style="font-size:1.4rem;font-weight:800">🎓 TCF tout public</div>
+      <div class="muted small">Las 3 pruebas obligatorias son tipo test (4 opciones, una correcta) y van de menos a más difícil (A1 → C2). Formato oficial: comprensión oral 29 preguntas en 25 min, estructuras 18 en 15 min y comprensión escrita 29 en 45 min.</div>
+    </div>
+    ${Object.entries(TCF_SECS).map(([k, s]) => { const nGoal = TCFD[k].filter(x => lv.includes(x.lvl)).length; return `
+      <div class="card col tcf-sec" style="margin-top:12px">
+        <div class="row between"><b>${s.ico} ${esc(s.name)}</b><span class="muted small">${TCFD[k].length} preguntas</span></div>
+        <div class="muted small">${esc(s.es)} · examen real: ${s.real} · ${pct(k)}</div>
+        <div class="row wrap" style="gap:8px">
+          <button class="btn btn-soft small" data-train="${k}">✏️ Entrenar todo</button>
+          ${nGoal ? `<button class="btn btn-soft small" data-goal="${k}">🎯 Solo ${lvTxt} (${nGoal})</button>` : ''}
+        </div>
+        <div class="tcf-links"><span class="muted small">Practicar fuera:</span> ${TCF_LINKS[k].map(tcfLinkHtml).join('')}${k === 'st' ? '<button class="tcf-link" data-gram="1">📖 Gramática de la app</button>' : ''}</div>
+      </div>`; }).join('')}
+    <div class="card col" style="margin-top:12px">
+      <b>⏱️ Mini simulacro</b>
+      <div class="muted small">Las 3 pruebas seguidas, en el orden del examen, con tiempo y sin ver las respuestas hasta el final: 12 preguntas de comprensión oral (12 min), 12 de estructuras (10 min) y 12 de comprensión escrita (18 min). Los audios se escuchan una sola vez, como en el examen. El resultado se guarda solo en «Mi progreso».</div>
+      <button class="btn btn-grad" id="tcf-sim" style="align-self:flex-start">▶ Empezar simulacro</button>
+      ${sims.length ? `<div class="tcf-hist">${sims.map(e => `<div class="row between small"><span>${formatDate(e.d)}</span><span>${['co', 'st', 'ce'].map(x => e.s[x] ? `${TCF_SECS[x].ico} ${e.s[x].ok}/${e.s[x].n}${e.s[x].lvl ? ` (${e.s[x].lvl})` : ''}` : '').filter(Boolean).join(' · ')}</span></div>`).join('')}</div>` : ''}
+    </div>
+    <div class="card col" style="margin-top:12px">
+      <b>📚 Documentos oficiales</b>
+      <div class="muted small">Presentación del TCF tout public y manual del candidato, con más ejemplos y sus soluciones.</div>
+      <div class="tcf-links">${tcfLinkHtml(['TCF tout public (FEI)', 'https://www.france-education-international.fr/test/tcf-tout-public'])}</div>
+    </div>
+    <div class="muted small" style="margin:10px 4px">Las preguntas de la app están redactadas para entrenar (no son del examen oficial). El nivel que se muestra es orientativo: el TCF real da una puntuación de 100 a 699 con su propio baremo.</div>`;
+  tcfBindSeg(v);
+  v.querySelectorAll('[data-train]').forEach(b => b.onclick = () => tcfStart('train', b.dataset.train));
+  v.querySelectorAll('[data-goal]').forEach(b => b.onclick = () => tcfStart('train', b.dataset.goal, true));
+  const g = $('[data-gram]', v); if (g) g.onclick = () => showTab('grammar');
+  $('#tcf-sim', v).onclick = () => { if (confirm('El simulacro dura unos 40 minutos. ¿Empezamos?')) tcfStart('sim'); };
+}
+// small SVG line chart: one line per section; x = entry order, optional dashed goal lines
+function tcfChart(rows, { min, max, lines = [], fmt = y => y, ticks = null }) {
+  const W = 320, H = 150, L = 34, R = 8, Tp = 10, B = 22, n = rows.length;
+  const x = i => n < 2 ? (L + W - R) / 2 : L + i * (W - L - R) / (n - 1), y = val => Tp + (H - Tp - B) * (1 - (val - min) / (max - min));
+  let g = '';
+  for (const t of ticks || [min, (min + max) / 2, max]) g += `<line x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}" stroke="#eeeaf8"/><text x="${L - 4}" y="${y(t) + 3}" text-anchor="end" font-size="9" fill="#9a94b8">${fmt(t)}</text>`;
+  for (const [val, lab, col] of lines) g += `<line x1="${L}" x2="${W - R}" y1="${y(val)}" y2="${y(val)}" stroke="${col}" stroke-dasharray="4 3" stroke-width="1.4"/><text x="${W - R}" y="${y(val) - 3}" text-anchor="end" font-size="9" font-weight="700" fill="${col}">${lab}</text>`;
+  for (const sec of ['co', 'st', 'ce']) {
+    const pts = rows.map((r, i) => r[sec] == null ? null : [x(i), y(Math.max(min, Math.min(max, r[sec])))]).filter(Boolean);
+    if (!pts.length) continue;
+    if (pts.length > 1) g += `<polyline fill="none" stroke="${TCF_COL[sec]}" stroke-width="2.2" stroke-linejoin="round" points="${pts.map(p => p.join(',')).join(' ')}"/>`;
+    g += pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="3.4" fill="${TCF_COL[sec]}"/>`).join('');
+  }
+  if (n) g += `<text x="${L}" y="${H - 6}" font-size="9" fill="#9a94b8">${esc(formatDate(rows[0].d))}</text>` + (n > 1 ? `<text x="${W - R}" y="${H - 6}" text-anchor="end" font-size="9" fill="#9a94b8">${esc(formatDate(rows[n - 1].d))}</text>` : '');
+  return `<svg viewBox="0 0 ${W} ${H}" class="tcf-chart" role="img">${g}</svg>`;
+}
+const tcfLegend = () => `<div class="row wrap small" style="gap:10px">${['co', 'st', 'ce'].map(x => `<span><i class="tcf-dot" style="background:${TCF_COL[x]}"></i>${TCF_SECS[x].es}</span>`).join('')}</div>`;
+const tcfBar = (label, pct, sub, hi) => `<div class="tcf-bar${hi ? ' hi' : ''}"><div class="row between small"><span>${label}</span><b>${sub}</b></div><div class="tcf-bar-t"><div style="width:${Math.max(3, pct)}%;background:${pct >= 70 ? '#34c38f' : pct >= 50 ? '#f5b041' : '#ef6b6b'}"></div></div></div>`;
+function tcfProgress(v) {
+  const log = tcfLog(), goal = state.tcf.goal, glv = tcfGoalLevels();
+  if (T.form) return tcfForm(v);
+  // charts
+  const pctRows = log.filter(e => ['co', 'st', 'ce'].some(x => e.s[x] && e.s[x].n)).map(e => { const r = { d: e.d }; ['co', 'st', 'ce'].forEach(x => { const t = e.s[x]; if (t && t.n) r[x] = Math.round(100 * t.ok / t.n); }); return r; });
+  const ptsRows = log.filter(e => ['co', 'st', 'ce'].some(x => e.s[x] && e.s[x].pts)).map(e => { const r = { d: e.d }; ['co', 'st', 'ce'].forEach(x => { const t = e.s[x]; if (t && t.pts) r[x] = t.pts; }); return r; });
+  const gl = [[tcfGoalPts(goal.main), `${goal.main} · ${tcfGoalPts(goal.main)}`, '#2f55c4']]; if (goal.stretch !== goal.main) gl.push([tcfGoalPts(goal.stretch), `${goal.stretch} · ${tcfGoalPts(goal.stretch)}`, '#b0428c']);
+  // where we fail: tags from the last 10 entries
+  const recent = log.slice(-10), tagCount = {};
+  recent.forEach(e => (e.tags || []).forEach(t => tagCount[t] = (tagCount[t] || 0) + 1));
+  const tagList = Object.entries(tagCount).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const tagLabel = t => { const [sec, k] = t.split('.'); return `${TCF_SECS[sec] ? TCF_SECS[sec].ico : ''} ${esc((TCF_TAGS[sec] || {})[k] || k)}`; };
+  const topics = Object.entries(tcfStats.tp || {}).filter(([, t]) => t.n >= 2).map(([k, t]) => [k, t, Math.round(100 * t.ok / t.n)]).sort((a, b) => a[2] - b[2]);
+  const lvStats = tcfStats.lv || {};
+  v.innerHTML = tcfSegHtml() + `
+    <div class="card col">
+      <div class="row between"><b>🎯 Objetivo</b><span class="muted small">puntuación TCF por prueba</span></div>
+      <div class="row wrap" style="gap:8px;align-items:center">
+        <span class="small">Seguro</span><select class="field tcf-sel" id="tcf-g1">${TCF_LV.slice(1).map(l => `<option ${l === goal.main ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <span class="small">Reto</span><select class="field tcf-sel" id="tcf-g2">${TCF_LV.slice(1).map(l => `<option ${l === goal.stretch ? 'selected' : ''}>${l}</option>`).join('')}</select>
+      </div>
+      <div class="muted small">${goal.main} = ${tcfGoalPts(goal.main)}–${tcfGoalPts(goal.main) + 99} puntos${goal.stretch !== goal.main ? ` · ${goal.stretch} = desde ${tcfGoalPts(goal.stretch)}` : ''}. Correspondencia oficial: A1 101–199 · A2 200–299 · B1 300–399 · B2 400–499 · C1 500–599 · C2 600–699.</div>
+    </div>
+    <div class="row center" style="margin:12px 0"><button class="btn btn-grad" id="tcf-add">＋ Apuntar un resultado</button></div>
+    ${ptsRows.length ? `<div class="card col"><b>📈 Puntos TCF</b>${tcfLegend()}${tcfChart(ptsRows, { min: 100, max: 700, lines: gl, ticks: [100, 300, 500, 700] })}</div>` : ''}
+    <div class="card col" style="margin-top:12px"><b>📈 % de aciertos</b>${pctRows.length ? tcfLegend() + tcfChart(pctRows, { min: 0, max: 100, lines: [[70, '70 %', '#9a94b8']], fmt: y => y + '%' }) : '<div class="muted small">Todavía no hay resultados. Haz un mini simulacro en «Practicar» (se apunta solo) o apunta lo que saques en los ejemplos oficiales, TV5Monde o un examen de prueba.</div>'}</div>
+    <div class="card col" style="margin-top:12px">
+      <b>🔎 ¿Dónde fallamos?</b>
+      ${tagList.length ? `<div class="muted small">Lo que más se repite en tus últimos ${recent.length} resultados:</div>${tagList.map(([t, c]) => tcfBar(tagLabel(t), 100 * c / recent.length, `${c}×`, false).replace(/background:#[0-9a-f]+/, 'background:var(--la1)')).join('')}` : '<div class="muted small">Al apuntar un resultado, marca en qué fallaste (números, subjuntivo, inferencia…) y aquí verás lo que más se repite.</div>'}
+      ${topics.length ? `<div class="small" style="margin-top:8px"><b>🧩 Estructuras en la app, por tema</b> <span class="muted">(de peor a mejor)</span></div>${topics.slice(0, 6).map(([k, t, p]) => tcfBar(tagLabel(k).replace('🧩 ', ''), p, `${p} % · ${t.ok}/${t.n}`)).join('')}
+        ${topics[0][2] < 70 ? '<button class="btn btn-soft small" id="tcf-gram" style="align-self:flex-start">📖 Repasar en Gramática</button>' : ''}` : ''}
+      ${Object.keys(lvStats).length ? `<div class="small" style="margin-top:8px"><b>📊 Aciertos en la app por nivel</b> <span class="muted">(en azul, tu objetivo)</span></div>
+        <div class="tcf-grid"><span></span>${TCF_LV.map(l => `<span class="tcf-gh ${glv.includes(l) ? 'hi' : ''}">${l}</span>`).join('')}
+        ${['co', 'st', 'ce'].filter(x => lvStats[x]).map(x => `<span class="tcf-gl">${TCF_SECS[x].ico}</span>${TCF_LV.map(l => { const t = lvStats[x][l]; if (!t) return `<span class="tcf-gc ${glv.includes(l) ? 'hi' : ''}">–</span>`; const p = Math.round(100 * t.ok / t.n); return `<span class="tcf-gc ${glv.includes(l) ? 'hi' : ''}" style="background:${p >= 70 ? '#d4f5e6' : p >= 50 ? '#fdeccc' : '#ffdede'}" title="${t.ok}/${t.n}">${p}%<small>${t.ok}/${t.n}</small></span>`; }).join('')}`).join('')}</div>
+        <div class="muted small">🎧 oral · 🧩 estructuras · 📄 escrita. Verde ≥ 70 %, naranja ≥ 50 %, rojo &lt; 50 %.</div>` : ''}
+    </div>
+    <div class="card col" style="margin-top:12px">
+      <b>🗂️ Historial</b>
+      ${log.length ? `<div class="tcf-hist">${log.slice().reverse().map(e => `<div class="tcf-entry">
+        <div class="row between small"><b>${formatDate(e.d)}</b><span class="muted">${esc(TCF_SRC[e.src] || e.src)}${e.srcTxt ? ' · ' + esc(e.srcTxt) : ''}</span></div>
+        <div class="small">${['co', 'st', 'ce'].filter(x => e.s[x]).map(x => { const t = e.s[x]; return `${TCF_SECS[x].ico} ${t.pts ? `<b>${t.pts}</b> pts (${tcfPtsLevel(t.pts)})` : ''}${t.pts && t.n ? ' · ' : ''}${t.n ? `${t.ok}/${t.n}` : ''}${t.lvl && !t.pts ? ` (${t.lvl})` : ''}`; }).join(' &nbsp; ')}</div>
+        ${(e.tags || []).length ? `<div class="row wrap" style="gap:4px">${e.tags.map(t => `<span class="chip tcf-tag">${tagLabel(t)}</span>`).join('')}</div>` : ''}
+        ${e.note && e.note !== 'Mini simulacro' ? `<div class="small muted">${esc(e.note)}</div>` : ''}
+        <div class="row" style="gap:6px;justify-content:flex-end">${e.src !== 'app' ? `<button class="btn btn-ghost small" data-ed="${e.id}">✏️ Editar</button>` : `<button class="btn btn-ghost small" data-ed="${e.id}">🏷️ Fallos</button>`}<button class="btn btn-ghost small" data-del="${e.id}">🗑️</button></div>
+      </div>`).join('')}</div>` : '<div class="muted small">Aún no hay nada apuntado.</div>'}
+    </div>
+    <div class="muted small" style="margin:10px 4px">Los resultados se sincronizan entre tus dispositivos con tu cuenta (no se comparten con amigos). Las estadísticas por tema y por nivel de la app se guardan en cada dispositivo.</div>`;
+  tcfBindSeg(v);
+  const setGoal = () => { const a = $('#tcf-g1', v).value, b = $('#tcf-g2', v).value; state.tcf.goal = { main: a, stretch: TCF_LV.indexOf(b) < TCF_LV.indexOf(a) ? a : b, updated: Date.now() }; save(); RENDER.tcf(); };
+  $('#tcf-g1', v).onchange = setGoal; $('#tcf-g2', v).onchange = setGoal;
+  $('#tcf-add', v).onclick = () => { T.form = { id: null }; RENDER.tcf(); window.scrollTo({ top: 0 }); };
+  const gb = $('#tcf-gram', v); if (gb) gb.onclick = () => showTab('grammar');
+  v.querySelectorAll('[data-ed]').forEach(b => b.onclick = () => { T.form = { id: b.dataset.ed }; RENDER.tcf(); window.scrollTo({ top: 0 }); });
+  v.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { if (!confirm('¿Borrar este resultado?')) return; state.tcf.log[b.dataset.del] = { deleted: true, updated: Date.now() }; save(); RENDER.tcf(); });
+}
+function tcfForm(v) {
+  const e = T.form.id ? state.tcf.log[T.form.id] : null, isApp = e && e.src === 'app';
+  const cur = e ? clone(e) : { d: todayIso(), src: 'fei', srcTxt: '', s: {}, tags: [], note: '' };
+  const num = (sec, f) => cur.s[sec] && cur.s[sec][f] != null ? cur.s[sec][f] : '';
+  const DEF_N = { co: 29, st: 18, ce: 29 };
+  v.innerHTML = tcfSegHtml() + `<div class="card col">
+    <b>${e ? (isApp ? '🏷️ ¿En qué fallaste?' : '✏️ Editar resultado') : '＋ Apuntar un resultado'}</b>
+    ${isApp ? `<div class="muted small">Mini simulacro del ${formatDate(cur.d)}. Las puntuaciones las pone la app; aquí puedes marcar dónde fallaste y añadir una nota.</div>` : `
+    <div class="row wrap" style="gap:8px">
+      <label class="col small" style="flex:1;min-width:130px">Fecha<input class="field" type="date" id="tf-d" value="${esc(cur.d)}"></label>
+      <label class="col small" style="flex:1;min-width:150px">Dónde<select class="field" id="tf-src">${Object.entries(TCF_SRC).filter(([k]) => k !== 'app').map(([k, l]) => `<option value="${k}" ${k === cur.src ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
+    </div>
+    <input class="field" id="tf-srcTxt" placeholder="Detalle (opcional): p. ej. «TV5 simulación 2»" value="${esc(cur.srcTxt || '')}">
+    <div class="muted small">Rellena solo las pruebas que hayas hecho. Puedes poner aciertos, puntos TCF (100–699) o las dos cosas.</div>`}
+    ${['co', 'st', 'ce'].map(sec => `<div class="tcf-fsec">
+      <b class="small">${TCF_SECS[sec].ico} ${TCF_SECS[sec].es}</b>
+      ${isApp ? (cur.s[sec] ? `<div class="small muted">${cur.s[sec].ok}/${cur.s[sec].n}</div>` : '') : `<div class="row wrap" style="gap:6px;align-items:center">
+        <input class="field tcf-num" type="number" inputmode="numeric" min="0" id="tf-${sec}-ok" placeholder="aciertos" value="${num(sec, 'ok')}">
+        <span class="small">de</span><input class="field tcf-num" type="number" inputmode="numeric" min="1" id="tf-${sec}-n" placeholder="${DEF_N[sec]}" value="${num(sec, 'n')}">
+        <span class="small">o</span><input class="field tcf-num" type="number" inputmode="numeric" min="0" max="699" id="tf-${sec}-pts" placeholder="puntos" value="${num(sec, 'pts')}">
+      </div>`}
+      <div class="row wrap" style="gap:5px">${Object.entries(TCF_TAGS[sec]).map(([k, l]) => `<button class="chip tcf-tag tcf-tog ${cur.tags.includes(sec + '.' + k) ? 'on' : ''}" data-tag="${sec}.${k}">${esc(l)}</button>`).join('')}</div>
+    </div>`).join('')}
+    <textarea class="field" id="tf-note" rows="2" placeholder="Nota (opcional): qué te costó, qué repasar…">${esc(cur.note === 'Mini simulacro' ? '' : cur.note || '')}</textarea>
+    <div class="row" style="gap:8px;justify-content:flex-end"><button class="btn btn-ghost" id="tf-cancel">Cancelar</button><button class="btn btn-grad" id="tf-save">💾 Guardar</button></div>
+  </div>`;
+  tcfBindSeg(v);
+  v.querySelectorAll('.tcf-tog').forEach(b => b.onclick = () => b.classList.toggle('on'));
+  $('#tf-cancel', v).onclick = () => { T.form = null; RENDER.tcf(); };
+  $('#tf-save', v).onclick = () => {
+    const tags = [...v.querySelectorAll('.tcf-tog.on')].map(b => b.dataset.tag), note = $('#tf-note', v).value.trim();
+    if (isApp) { Object.assign(state.tcf.log[T.form.id], { tags, note: note || 'Mini simulacro', updated: Date.now() }); }
+    else {
+      const s = {};
+      for (const sec of ['co', 'st', 'ce']) {
+        const g = f => { const x = $(`#tf-${sec}-${f}`, v).value.trim(); return x === '' ? null : Math.round(Number(x)); };
+        let ok = g('ok'), n = g('n'), pts = g('pts');
+        if (ok != null && n == null) n = DEF_N[sec];
+        if (ok == null && pts == null) continue;
+        if (ok != null && (ok < 0 || ok > n || n < 1)) return toast(`⚠️ ${TCF_SECS[sec].es}: los aciertos no pueden ser más que las preguntas`);
+        if (pts != null && (pts < 0 || pts > 699)) return toast('⚠️ Los puntos TCF van de 0 a 699');
+        s[sec] = {}; if (ok != null) Object.assign(s[sec], { ok, n }); if (pts != null) s[sec].pts = pts;
+      }
+      if (!Object.keys(s).length) return toast('Pon al menos una puntuación');
+      const d = $('#tf-d', v).value || todayIso();
+      state.tcf.log[T.form.id || uid() + uid()] = { d, src: $('#tf-src', v).value, srcTxt: $('#tf-srcTxt', v).value.trim(), s, tags, note, updated: Date.now() };
+    }
+    save(); T.form = null; toast('💾 Resultado guardado'); RENDER.tcf(); window.scrollTo({ top: 0 });
+  };
+}
 // ------------------------------------------------------------------ GRAMMAR EXERCISES (by topic)
 const GEX_KEY = 'ft_gram_v1';
 let gexStats = (() => { try { return JSON.parse(localStorage.getItem(GEX_KEY)) || {}; } catch { return {}; } })();
@@ -1899,6 +2225,10 @@ function mergeStates(local, remote) {
     journal: { entries: (() => { const out = Object.assign({}, remote.journal.entries);
       for (const [d, e] of Object.entries(local.journal.entries)) if (!out[d] || (e.updated || 0) >= (out[d].updated || 0)) out[d] = e;
       return out; })() },
+    tcf: { log: (() => { const out = Object.assign({}, remote.tcf.log);
+      for (const [k, e] of Object.entries(local.tcf.log)) if (!out[k] || (e.updated || 0) >= (out[k].updated || 0)) out[k] = e;
+      return out; })(),
+      goal: (local.tcf.goal.updated || 0) >= (remote.tcf.goal.updated || 0) ? local.tcf.goal : remote.tcf.goal },
   };
 }
 async function syncNow(silent = false) {
@@ -2229,6 +2559,10 @@ async function forceUpdate() {
   setTimeout(() => location.reload(), 600);
 }
 
+{ const o = RENDER.oral, sn = RENDER.sounds;
+  RENDER.oral = function () { o(); speakSeg($('#view-oral'), 'oral'); };
+  RENDER.sounds = function () { sn(); speakSeg($('#view-sounds'), 'sounds'); };
+}
 // ------------------------------------------------------------------ boot
 showTab('practice');
 if (packsAdded) setTimeout(() => toast(`✨ ${packsAdded} tarjetas nuevas añadidas`), 400);
