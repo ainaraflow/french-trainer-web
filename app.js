@@ -16,11 +16,11 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-27b';
+const APP_VERSION = '2026-12-29';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
-  de: { name: 'Deutsch', es: 'alemán', badge: '🇩🇪', levels: ['A1', 'A2'], keys: ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'], ph: 'Gestern bin ich um sieben Uhr aufgestanden…' },
+  de: { name: 'Deutsch', es: 'alemán', badge: '🇩🇪', levels: ['A1', 'A2', 'B1'], keys: ['ä', 'ö', 'ü', 'ß', 'Ä', 'Ö', 'Ü'], ph: 'Gestern bin ich um sieben Uhr aufgestanden…' },
   ca: { name: 'Català', es: 'catalán', badge: '', levels: ['A1', 'A2', 'B1'], keys: ['à', 'è', 'é', 'í', 'ï', 'ò', 'ó', 'ú', 'ü', 'ç', '·'], ph: 'Ahir em vaig llevar a les set…' },
   tr: { name: 'Türkçe', es: 'turco', badge: '🇹🇷', levels: ['A1', 'A2'], keys: ['ç', 'ğ', 'ı', 'İ', 'ö', 'ş', 'ü'], ph: 'Dün saat yedide kalktım…' },
   eu: { name: 'Euskara', es: 'euskera', badge: '', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['ñ'], ph: 'Atzo zazpietan jaiki nintzen…' },
@@ -233,6 +233,7 @@ function normalizeState(raw) {
     tcf: { log: raw.tcf && raw.tcf.log && typeof raw.tcf.log === 'object' ? raw.tcf.log : {},
       days: raw.tcf && raw.tcf.days && typeof raw.tcf.days === 'object' ? raw.tcf.days : {},
       goal: Object.assign({ main: 'B2', stretch: 'C1', updated: 0 }, raw.tcf && raw.tcf.goal || {}) },
+    route: raw.route && typeof raw.route === 'object' ? raw.route : {},
   };
 }
 function initialState() { return normalizeState({ session_count: 0, cards: clone(window.SEED_CARDS || []), packs: ['base'] }); }
@@ -482,7 +483,7 @@ function showTab(name) {
   if (activeTab === 'tcf' && name !== 'tcf' && T.mode === 'sim' && !confirm('Hay un simulacro del TCF en curso. ¿Salir y perderlo?')) return;
   if (activeTab === 'tcf' && name !== 'tcf') { clearInterval(T.timer); if (T.mode === 'sim') T.mode = 'home'; }
   activeTab = name;
-  const tabName = name === 'sounds' ? 'oral' : name;   // Sonidos vive dentro de la pestaña Oral
+  const tabName = name === 'sounds' ? 'oral' : name === 'route' ? 'practice' : name;   // Sonidos vive en Oral; la Ruta, en Practicar
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('active', b.dataset.tab === tabName));
   $('#go-settings').classList.toggle('on', name === 'data');
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('active', v.id === `view-${name}`));
@@ -569,6 +570,7 @@ function renderStart(v) {
   const modeBtn = (k, l) => `<button data-mode="${k}" class="${P.mode === k ? 'on' : ''}">${l}</button>`;
   v.innerHTML = `
     ${todoBanner()}
+    ${routeBanner()}
     <div class="card col anim-in" style="align-items:center;text-align:center">
       <div><div style="font-size:1.8rem;font-weight:800">¿Practicamos?</div><div class="muted">Sesión nº ${state.session_count + 1}</div></div>
       ${streakBlock()}
@@ -592,6 +594,8 @@ function renderStart(v) {
           : `<div class="muted">${P.mode === 'topics' && !P.topics.length ? 'Elige al menos un tema.' : 'No hay tarjetas con estos filtros.'}</div>`}
     </div>`;
   const tj = $('#todo-j', v); if (tj) tj.onclick = () => showTab('journal');
+  const rb = $('#route-go', v); if (rb) rb.onclick = () => { RT.mode = 'map'; showTab('route'); };
+  const rc = $('#route-cont', v); if (rc) rc.onclick = () => { RT.mode = 'unit'; RT.unit = routeCurrent().id; showTab('route'); };
   $('#mode-seg', v).onclick = e => { const b = e.target.closest('button'); if (!b) return; P.mode = b.dataset.mode; saveSession(); renderStart(v); };
   $('#cefr-seg', v).onclick = e => { const b = e.target.closest('button'); if (!b) return; P.cefr = b.dataset.cefr; saveSession(); renderStart(v); };
   $('#size-seg', v).onclick = e => { const b = e.target.closest('button'); if (!b) return; P.size = +b.dataset.size; saveSession(); renderStart(v); };
@@ -636,12 +640,13 @@ function renderSummary(v) {
       <div class="ring" style="background:conic-gradient(var(--ok) ${pct * 3.6}deg, #ece9f8 0)"><div>${pct}%</div></div>
       <div class="stats">${statTile('Puntos', `${fmtN(P.ok + P.almost / 2)} / ${total}`, '#6d5dfc')}${statTile('Correctas', P.ok, '#1fb37a')}${P.almost ? statTile('Casi (½ punto)', P.almost, '#e5a00d') : ''}${statTile('Incorrectas', P.ko, '#f0506e')}${statTile('Mejor racha', P.best, '#ff9a4d')}</div>
       ${streakBlock()}
-      <div class="row center"><button class="btn btn-grad" id="home">🏠 Volver al inicio</button><span class="kbd">Enter</span></div>
+      <div class="row center">${P.route ? '<button class="btn btn-grad" id="to-route">🗺️ Volver a la unidad</button>' : ''}<button class="btn ${P.route ? 'btn-soft' : 'btn-grad'}" id="home">🏠 Volver al inicio</button><span class="kbd">Enter</span></div>
     </div>`;
   $('#home', v).onclick = backHome;
+  const tr = $('#to-route', v); if (tr) tr.onclick = () => { const u = P.route; backHome(); RT.mode = 'unit'; RT.unit = u; showTab('route'); };
   syncNow(true); // session finished: good moment to sync
 }
-function backHome() { P.running = false; P.queue = []; saveSession(); RENDER.practice(); }
+function backHome() { P.running = false; P.queue = []; P.route = null; saveSession(); RENDER.practice(); }
 
 function renderCard(v, card) {
   const n = P.idx + 1, total = P.queue.length, [bg] = topicColors(card.topic);
@@ -1941,6 +1946,160 @@ function tcfForm(v) {
     save(); T.form = null; toast('💾 Resultado guardado'); RENDER.tcf(); window.scrollTo({ top: 0 });
   };
 }
+// ------------------------------------------------------------------ RUTA (itinerario por unidades: vocabulario, frases, gramática, repaso)
+const RT = { mode: 'map', unit: null, quiz: null };
+const routeUnits = () => (window.ROUTES || {})[LANG] || [];
+const routeKey = u => LANG + '.' + u.id;
+const routeSt = u => state.route[routeKey(u)] || {};
+function routeCards(u, part) {
+  const idx = new Map(langCards().map(c => [normalize(c.fr), c]));
+  const list = part === 'v' ? u.v : part === 'p' ? u.p : [...u.v, ...u.p];
+  return list.map(t => idx.get(normalize(t))).filter(Boolean);
+}
+function routeInfo(u) {
+  const cs = routeCards(u);
+  return { n: cs.length, seen: cs.filter(c => c.history.length).length, learned: cs.filter(c => c.status === LEARNED).length };
+}
+const routeUnlocked = (u, i, list = routeUnits()) => i === 0 || routeSt(u).passed || routeSt(list[i - 1]).passed;
+function routeCurrent() { const l = routeUnits(); return l.find(u => !routeSt(u).passed) || l[l.length - 1]; }
+function routeBanner() {
+  const l = routeUnits(); if (!l.length) return '';
+  const done = l.filter(u => routeSt(u).passed).length, cur = routeCurrent(), inf = routeInfo(cur);
+  return `<div class="card col route-banner anim-in">
+    <div class="row between"><b>🗺️ Ruta de ${esc(LANGS[LANG].es)}</b><span class="muted small">${done} / ${l.length} unidades</span></div>
+    <div class="progress"><div style="width:${Math.round(100 * done / l.length)}%"></div></div>
+    <div class="row between"><span class="small">${cur.ico} <b>${esc(cur.title)}</b> <span class="chip lvl lvl-${cur.lvl}" style="font-size:.65rem;padding:1px 7px">${cur.lvl}</span><br><span class="muted">${inf.learned}/${inf.n} aprendidas</span></span>
+      <span class="row" style="gap:6px"><button class="btn btn-ghost small" id="route-go">Ver ruta</button><button class="btn btn-grad small" id="route-cont">Continuar ▶</button></span></div>
+  </div>`;
+}
+function routeStudy(u, part) {
+  const cs = routeCards(u, part);
+  if (!cs.length) return toast('No hay tarjetas en esta sección');
+  // never practised first, then the ones not learned yet, then the rest
+  const rank = c => !c.history.length ? 0 : c.status !== LEARNED ? 1 : 2;
+  const queue = shuffle([...cs]).sort((a, b) => rank(a) - rank(b)).slice(0, 25).map(c => c.id);
+  state.session_count += 1; save();
+  Object.assign(P, { queue, idx: 0, ok: 0, ko: 0, almost: 0, running: true, answered: false, snapshot: null, verdict: null, streak: 0, best: 0, lastInput: '', route: u.id });
+  saveSession(); showTab('practice');
+}
+function routeQuizBuild(u) {
+  const cs = routeCards(u), pool = shuffle([...cs]), items = [];
+  const others = (c, key) => shuffle(cs.filter(x => x !== c && normalize(x[key]) !== normalize(c[key]))).slice(0, 3).map(x => x[key]);
+  pool.slice(0, 8).forEach((c, k) => {
+    const toDe = k % 2 === 0, key = toDe ? 'fr' : 'es', o = others(c, key);
+    if (o.length === 3) items.push({ t: 'c', q: toDe ? c.es : c.fr, sub: toDe ? '¿Cómo se dice en alemán?' : '¿Qué significa?', o: [c[key], ...o] });
+  });
+  const gx = shuffle([...((window.GRAMMAR_EX || {})[u.gram] || [])]).slice(0, 3);
+  gx.forEach(x => items.push(x.t === 'c' ? { t: 'c', q: x.q, sub: 'Gramática', o: x.o, e: x.e } : { t: 'f', q: x.q, sub: 'Gramática · escribe la respuesta', a: x.a, e: x.e }));
+  return { unit: u.id, items, idx: 0, ok: 0, wrong: [], answered: null, opts: null };
+}
+function routeQuizAnswer(val) {
+  const Q = RT.quiz, it = Q.items[Q.idx]; if (Q.answered) return;
+  let ok;
+  if (it.t === 'c') ok = val === it.o[0];
+  else { const n = x => normalize(stripAccents(String(x).replace(/…/g, ' '))).replace(/\s+/g, ' ').trim(); ok = it.a.some(a => n(a) === n(val)); }
+  Q.answered = { val, ok }; if (ok) Q.ok++; else Q.wrong.push({ it, val });
+  RENDER.route();
+}
+function routeQuizFinish() {
+  const Q = RT.quiz, u = routeUnits().find(x => x.id === Q.unit), pct = Math.round(100 * Q.ok / Q.items.length), prev = routeSt(u);
+  const passed = pct >= 80 || !!prev.passed;
+  state.route[routeKey(u)] = { passed, best: Math.max(prev.best || 0, pct), updated: Date.now() }; save();
+  Q.done = { pct, passed: pct >= 80 };
+  RENDER.route();
+}
+RENDER.route = function renderRoute() {
+  updateHeader();
+  const v = $('#view-route'), list = routeUnits();
+  if (!list.length) { v.innerHTML = `<div class="card col"><b>🗺️ Ruta</b><div class="muted">Por ahora la ruta está disponible para el alemán.</div><button class="btn btn-soft" id="rt-back" style="align-self:flex-start">← Volver</button></div>`; $('#rt-back', v).onclick = () => showTab('practice'); return; }
+  const back = `<button class="btn btn-ghost small" id="rt-back">←</button>`;
+  if (RT.mode === 'quiz' && RT.quiz) return routeQuizView(v, list);
+  const ui = list.findIndex(u => u.id === RT.unit);
+  if (RT.mode === 'unit' && ui >= 0) return routeUnitView(v, list, ui, back);
+  // map
+  const done = list.filter(u => routeSt(u).passed).length;
+  let lastLvl = '';
+  v.innerHTML = `<div class="row between" style="margin-bottom:8px">${back}<b>🗺️ Ruta de ${esc(LANGS[LANG].es)} · A1–B1</b><span class="muted small">${done}/${list.length}</span></div>
+    <div class="muted small" style="margin:0 4px 10px">Cada unidad tiene vocabulario, frases útiles, un punto de gramática y un repaso. Con un 80 % en el repaso se desbloquea la siguiente. Si ya dominas una unidad, puedes hacer directamente su repaso para saltarla.</div>
+    <div class="route-map">${list.map((u, i) => {
+      const st = routeSt(u), inf = routeInfo(u), open = routeUnlocked(u, i, list), cur = u === routeCurrent();
+      const head = u.lvl !== lastLvl ? `<div class="route-lvl"><span class="chip lvl lvl-${u.lvl}">${u.lvl}</span></div>` : ''; lastLvl = u.lvl;
+      return head + `<button class="route-unit ${st.passed ? 'done' : ''} ${open ? '' : 'locked'} ${cur ? 'cur' : ''}" data-u="${u.id}">
+        <span class="route-ico">${st.passed ? '✅' : open ? u.ico : '🔒'}</span>
+        <span class="route-txt"><b>${i + 1}. ${esc(u.title)}</b><span class="muted small">${inf.learned}/${inf.n} aprendidas${st.best ? ` · repaso ${st.best} %` : ''}</span>
+        <span class="route-bar"><span style="width:${inf.n ? Math.round(100 * inf.learned / inf.n) : 0}%"></span></span></span>
+      </button>`; }).join('')}</div>`;
+  $('#rt-back', v).onclick = () => showTab('practice');
+  v.querySelectorAll('[data-u]').forEach(b => b.onclick = () => { RT.mode = 'unit'; RT.unit = b.dataset.u; RENDER.route(); window.scrollTo({ top: 0 }); });
+  const c = $('.route-unit.cur', v); if (c && done > 2) c.scrollIntoView({ block: 'center' });
+};
+function routeUnitView(v, list, i, back) {
+  const u = list[i], st = routeSt(u), open = routeUnlocked(u, i, list), g = (window.GRAMMAR || []).find(x => x.id === u.gram), nEx = ((window.GRAMMAR_EX || {})[u.gram] || []).length, gp = gexPct(u.gram);
+  const part = (k, ico, name) => { const cs = routeCards(u, k), seen = cs.filter(c => c.history.length).length, lr = cs.filter(c => c.status === LEARNED).length; return `
+    <div class="card col" style="margin-top:12px">
+      <div class="row between"><b>${ico} ${name}</b><span class="muted small">${cs.length} tarjetas</span></div>
+      <div class="route-bar"><span style="width:${cs.length ? Math.round(100 * lr / cs.length) : 0}%"></span></div>
+      <div class="muted small">${seen}/${cs.length} vistas · ${lr} aprendidas</div>
+      <details class="voice-help"><summary class="small">Ver la lista</summary><div class="route-list">${cs.map(c => `<div class="row between small"><span><b>${esc(c.fr)}</b>${c.note ? ` <span class="muted">· ${esc(c.note)}</span>` : ''}</span><span class="muted" style="text-align:right">${esc(c.es)}</span></div>`).join('')}</div></details>
+      ${open ? `<button class="btn btn-soft small" data-study="${k}" style="align-self:flex-start">▶ Practicar ${name.toLowerCase()}</button>` : ''}
+    </div>`; };
+  v.innerHTML = `<div class="row between" style="margin-bottom:8px">${back}<span class="chip lvl lvl-${u.lvl}">${u.lvl}</span><span class="muted small">Unidad ${i + 1} de ${list.length}</span></div>
+    <div class="card col" style="align-items:center;text-align:center"><div style="font-size:2.4rem">${u.ico}</div><b style="font-size:1.3rem">${esc(u.title)}</b>
+      ${st.passed ? '<div class="small">✅ Unidad superada</div>' : open ? '<div class="muted small">Practica las tarjetas, haz la gramática y termina con el repaso.</div>' : '<div class="small">🔒 Bloqueada: supera el repaso de la unidad anterior, o haz el de esta para saltarla.</div>'}</div>
+    ${part('v', '📚', 'Vocabulario')}
+    ${part('p', '💬', 'Frases')}
+    ${g ? `<div class="card col" style="margin-top:12px">
+      <div class="row between"><b>📖 Gramática</b><span class="muted small">${gp == null ? 'sin empezar' : gp + ' % de aciertos'}</span></div>
+      <details class="voice-help" ${open && gp == null ? 'open' : ''}><summary class="small"><b>${esc(g.title)}</b></summary><div class="gram-body">${g.html}</div></details>
+      ${open && nEx ? `<button class="btn btn-soft small" id="rt-gex" style="align-self:flex-start">✏️ Ejercicios (${nEx})</button>` : ''}
+    </div>` : ''}
+    <div class="card col" style="margin-top:12px">
+      <div class="row between"><b>🏁 Repaso de la unidad</b><span class="muted small">${st.best ? `mejor: ${st.best} %` : 'sin hacer'}</span></div>
+      <div class="muted small">Unas 10 preguntas de vocabulario, frases y gramática. Con un 80 % ${i + 1 < list.length ? 'desbloqueas la siguiente unidad' : 'terminas la ruta'}.</div>
+      <button class="btn btn-grad" id="rt-quiz" style="align-self:flex-start">${st.passed ? '↻ Repetir repaso' : '▶ Empezar repaso'}</button>
+    </div>
+    <div class="row between" style="margin-top:12px">${i > 0 ? `<button class="btn btn-ghost small" data-go="${list[i - 1].id}">← ${esc(list[i - 1].title)}</button>` : '<span></span>'}${i + 1 < list.length ? `<button class="btn btn-ghost small" data-go="${list[i + 1].id}">${esc(list[i + 1].title)} →</button>` : ''}</div>`;
+  $('#rt-back', v).onclick = () => { RT.mode = 'map'; RENDER.route(); };
+  v.querySelectorAll('[data-study]').forEach(b => b.onclick = () => routeStudy(u, b.dataset.study));
+  v.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { RT.unit = b.dataset.go; RENDER.route(); window.scrollTo({ top: 0 }); });
+  const ge = $('#rt-gex', v); if (ge) ge.onclick = () => { showTab('grammar'); gexStart([u.gram]); };
+  $('#rt-quiz', v).onclick = () => { RT.quiz = routeQuizBuild(u); RT.mode = 'quiz'; RENDER.route(); window.scrollTo({ top: 0 }); };
+}
+function routeQuizView(v, list) {
+  const Q = RT.quiz, u = list.find(x => x.id === Q.unit);
+  if (Q.done) {
+    const next = list[list.indexOf(u) + 1];
+    v.innerHTML = `<div class="card col anim-pop" style="align-items:center;text-align:center">
+      <div style="font-size:3rem">${Q.done.passed ? '🎉' : '💪'}</div><b style="font-size:1.4rem">${Q.done.passed ? '¡Unidad superada!' : 'Casi…'}</b>
+      <div class="ring" style="background:conic-gradient(var(--ok) ${Q.done.pct * 3.6}deg, #ece9f8 0)"><div>${Q.done.pct}%</div></div>
+      <div class="muted">${Q.ok} de ${Q.items.length} correctas · ${Q.done.passed ? (next ? `desbloqueada: ${esc(next.title)}` : '¡has terminado la ruta!') : 'necesitas un 80 %'}</div>
+      ${Q.wrong.length ? `<div class="col" style="width:100%;text-align:left;gap:6px">${Q.wrong.map(w => `<div class="j-err small"><div>${esc(w.it.q)}</div><div>✗ ${esc(w.val || '—')} → <b>${esc(w.it.t === 'c' ? w.it.o[0] : w.it.a[0])}</b>${w.it.e ? ` <span class="muted">· ${esc(w.it.e)}</span>` : ''}</div></div>`).join('')}</div>` : ''}
+      <div class="row center">${Q.done.passed && next ? `<button class="btn btn-grad" id="rq-next">Siguiente unidad →</button>` : `<button class="btn btn-grad" id="rq-again">↻ Repetir</button>`}<button class="btn btn-soft" id="rq-unit">Volver a la unidad</button></div>
+    </div>`;
+    const nx = $('#rq-next', v); if (nx) nx.onclick = () => { RT.mode = 'unit'; RT.unit = next.id; RT.quiz = null; RENDER.route(); window.scrollTo({ top: 0 }); };
+    const ag = $('#rq-again', v); if (ag) ag.onclick = () => { RT.quiz = routeQuizBuild(u); RENDER.route(); };
+    $('#rq-unit', v).onclick = () => { RT.mode = 'unit'; RT.quiz = null; RENDER.route(); };
+    return;
+  }
+  const it = Q.items[Q.idx], A = Q.answered;
+  if (it.t === 'c' && !Q.opts) Q.opts = shuffle([...it.o]);
+  v.innerHTML = `<div class="row between" style="margin-bottom:8px"><span class="pill">🏁 ${Q.idx + 1} / ${Q.items.length}</span><button class="btn btn-ghost small" id="rq-quit">✕ Salir</button></div>
+    <div class="progress"><div style="width:${Math.round(100 * Q.idx / Q.items.length)}%"></div></div>
+    <div class="card col" style="margin-top:10px">
+      <div class="muted small">${esc(it.sub || '')}</div>
+      <div class="tcf-q">${esc(it.q).replace('____', '<span class="gx-blank">____</span>')}</div>
+      ${it.t === 'c' ? `<div class="tcf-opts">${Q.opts.map((o, k) => { const cls = !A ? '' : o === it.o[0] ? 'right' : o === A.val ? 'wrong' : 'dim'; return `<button class="tcf-opt ${cls}" data-o="${k}" ${A ? 'disabled' : ''}><b>${'ABCD'[k]}</b> ${esc(o)}</button>`; }).join('')}</div>`
+        : `<input class="field" id="rq-in" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Escribe la respuesta" ${A ? 'disabled' : ''} value="${A ? esc(A.val) : ''}">${!A ? '<button class="btn btn-grad" id="rq-check" style="align-self:flex-end">Comprobar</button>' : ''}`}
+      ${A ? `<div class="fb ${A.ok ? 'fb-ok' : 'fb-ko'}">${A.ok ? '✓ ¡Correcto!' : `✗ Respuesta: <b>${esc(it.t === 'c' ? it.o[0] : it.a[0])}</b>`}${it.e ? `<div class="small">${esc(it.e)}</div>` : ''}</div>
+        <button class="btn btn-grad" id="rq-next" style="align-self:flex-end">${Q.idx + 1 < Q.items.length ? 'Siguiente →' : 'Ver resultado'}</button>` : ''}
+    </div>`;
+  $('#rq-quit', v).onclick = () => { if (!confirm('¿Salir del repaso?')) return; RT.mode = 'unit'; RT.quiz = null; RENDER.route(); };
+  v.querySelectorAll('.tcf-opt').forEach(b => b.onclick = () => routeQuizAnswer(Q.opts[+b.dataset.o]));
+  const inp = $('#rq-in', v), chk = $('#rq-check', v);
+  if (inp && !A) { inp.focus(); inp.onkeydown = e => { if (e.key === 'Enter') routeQuizAnswer(inp.value); }; }
+  if (chk) chk.onclick = () => routeQuizAnswer(inp.value);
+  const nx = $('#rq-next', v); if (nx) nx.onclick = () => { Q.idx++; Q.answered = null; Q.opts = null; if (Q.idx >= Q.items.length) routeQuizFinish(); else RENDER.route(); };
+}
 // ------------------------------------------------------------------ GRAMMAR EXERCISES (by topic)
 const GEX_KEY = 'ft_gram_v1';
 let gexStats = (() => { try { return JSON.parse(localStorage.getItem(GEX_KEY)) || {}; } catch { return {}; } })();
@@ -2280,6 +2439,9 @@ function mergeStates(local, remote) {
         for (const [k, e] of Object.entries(local.tcf.days)) if (!out[k] || (e.updated || 0) >= (out[k].updated || 0)) out[k] = e;
         return out; })(),
       goal: (local.tcf.goal.updated || 0) >= (remote.tcf.goal.updated || 0) ? local.tcf.goal : remote.tcf.goal },
+    route: (() => { const out = Object.assign({}, remote.route);    // «de.u01» → { passed, best, updated }
+      for (const [k, e] of Object.entries(local.route)) if (!out[k] || (e.updated || 0) >= (out[k].updated || 0)) out[k] = e;
+      return out; })(),
   };
 }
 async function syncNow(silent = false) {
