@@ -16,7 +16,7 @@ const MONTHS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', '
 const TOPIC_BG = ['#ffd6e8', '#d9e6ff', '#d4f5e6', '#fff0c7', '#e9dcff', '#ffe0cc', '#cff4f7', '#f1f7c9', '#ffd9d9', '#dfe3ff', '#d8f3dc', '#fde2f3'];
 const TOPIC_INK = ['#b4246a', '#2f55c4', '#16815a', '#9a6b00', '#6a3fd1', '#b4531a', '#127b85', '#6a7a12', '#b3313a', '#3d48b8', '#2c7a3f', '#a3337c'];
 const DEFAULT_SETTINGS = { dailyGoal: 20, autoSpeak: false, updated: 0 };
-const APP_VERSION = '2026-12-29';
+const APP_VERSION = '2026-12-29b';
 const LANGS = {
   fr: { name: 'Français', es: 'francés', badge: '🇫🇷', levels: ['B1', 'B2', 'C1'], keys: ['é', 'è', 'ê', 'à', 'â', 'ç', 'î', 'ô', 'û', 'ù', 'ë', 'œ'], ph: 'Hier, je me suis levée à…' },
   it: { name: 'Italiano', es: 'italiano', badge: '🇮🇹', levels: ['A1', 'A2', 'B1', 'B2'], keys: ['à', 'è', 'é', 'ì', 'ò', 'ù'], ph: 'Ieri mi sono alzata alle…' },
@@ -1960,11 +1960,14 @@ function routeInfo(u) {
   const cs = routeCards(u);
   return { n: cs.length, seen: cs.filter(c => c.history.length).length, learned: cs.filter(c => c.status === LEARNED).length };
 }
-const routeUnlocked = (u, i, list = routeUnits()) => i === 0 || routeSt(u).passed || routeSt(list[i - 1]).passed;
-function routeCurrent() { const l = routeUnits(); return l.find(u => !routeSt(u).passed) || l[l.length - 1]; }
+// a unit counts as done when its review is passed or when ≥ 80 % of its cards are already learned (useful if you knew them before the route existed)
+const routeDone = u => { if (routeSt(u).passed) return true; const i = routeInfo(u); return i.n > 0 && i.learned / i.n >= 0.8; };
+const routeUnlocked = (u, i, list = routeUnits()) => i === 0 || routeDone(u) || routeDone(list[i - 1]);
+function routeCurrent() { const l = routeUnits(); return l.find(u => !routeDone(u)) || l[l.length - 1]; }
+const routeRange = l => { const ix = l.map(u => CEFR.indexOf(u.lvl)).filter(i => i >= 0), a = CEFR[Math.min(...ix)], b = CEFR[Math.max(...ix)]; return a === b ? a : `${a}–${b}`; };
 function routeBanner() {
   const l = routeUnits(); if (!l.length) return '';
-  const done = l.filter(u => routeSt(u).passed).length, cur = routeCurrent(), inf = routeInfo(cur);
+  const done = l.filter(routeDone).length, cur = routeCurrent(), inf = routeInfo(cur);
   return `<div class="card col route-banner anim-in">
     <div class="row between"><b>🗺️ Ruta de ${esc(LANGS[LANG].es)}</b><span class="muted small">${done} / ${l.length} unidades</span></div>
     <div class="progress"><div style="width:${Math.round(100 * done / l.length)}%"></div></div>
@@ -2011,21 +2014,21 @@ function routeQuizFinish() {
 RENDER.route = function renderRoute() {
   updateHeader();
   const v = $('#view-route'), list = routeUnits();
-  if (!list.length) { v.innerHTML = `<div class="card col"><b>🗺️ Ruta</b><div class="muted">Por ahora la ruta está disponible para el alemán.</div><button class="btn btn-soft" id="rt-back" style="align-self:flex-start">← Volver</button></div>`; $('#rt-back', v).onclick = () => showTab('practice'); return; }
+  if (!list.length) { v.innerHTML = `<div class="card col"><b>🗺️ Ruta</b><div class="muted">Todavía no hay ruta para este idioma.</div><button class="btn btn-soft" id="rt-back" style="align-self:flex-start">← Volver</button></div>`; $('#rt-back', v).onclick = () => showTab('practice'); return; }
   const back = `<button class="btn btn-ghost small" id="rt-back">←</button>`;
   if (RT.mode === 'quiz' && RT.quiz) return routeQuizView(v, list);
   const ui = list.findIndex(u => u.id === RT.unit);
   if (RT.mode === 'unit' && ui >= 0) return routeUnitView(v, list, ui, back);
   // map
-  const done = list.filter(u => routeSt(u).passed).length;
+  const done = list.filter(routeDone).length;
   let lastLvl = '';
-  v.innerHTML = `<div class="row between" style="margin-bottom:8px">${back}<b>🗺️ Ruta de ${esc(LANGS[LANG].es)} · A1–B1</b><span class="muted small">${done}/${list.length}</span></div>
+  v.innerHTML = `<div class="row between" style="margin-bottom:8px">${back}<b>🗺️ Ruta de ${esc(LANGS[LANG].es)} · ${routeRange(list)}</b><span class="muted small">${done}/${list.length}</span></div>
     <div class="muted small" style="margin:0 4px 10px">Cada unidad tiene vocabulario, frases útiles, un punto de gramática y un repaso. Con un 80 % en el repaso se desbloquea la siguiente. Si ya dominas una unidad, puedes hacer directamente su repaso para saltarla.</div>
     <div class="route-map">${list.map((u, i) => {
-      const st = routeSt(u), inf = routeInfo(u), open = routeUnlocked(u, i, list), cur = u === routeCurrent();
+      const st = routeSt(u), inf = routeInfo(u), open = routeUnlocked(u, i, list), cur = u === routeCurrent(), dn = routeDone(u);
       const head = u.lvl !== lastLvl ? `<div class="route-lvl"><span class="chip lvl lvl-${u.lvl}">${u.lvl}</span></div>` : ''; lastLvl = u.lvl;
-      return head + `<button class="route-unit ${st.passed ? 'done' : ''} ${open ? '' : 'locked'} ${cur ? 'cur' : ''}" data-u="${u.id}">
-        <span class="route-ico">${st.passed ? '✅' : open ? u.ico : '🔒'}</span>
+      return head + `<button class="route-unit ${dn ? 'done' : ''} ${open ? '' : 'locked'} ${cur ? 'cur' : ''}" data-u="${u.id}">
+        <span class="route-ico">${dn ? '✅' : open ? u.ico : '🔒'}</span>
         <span class="route-txt"><b>${i + 1}. ${esc(u.title)}</b><span class="muted small">${inf.learned}/${inf.n} aprendidas${st.best ? ` · repaso ${st.best} %` : ''}</span>
         <span class="route-bar"><span style="width:${inf.n ? Math.round(100 * inf.learned / inf.n) : 0}%"></span></span></span>
       </button>`; }).join('')}</div>`;
@@ -2035,7 +2038,7 @@ RENDER.route = function renderRoute() {
 };
 function routeUnitView(v, list, i, back) {
   const u = list[i], st = routeSt(u), open = routeUnlocked(u, i, list), g = (window.GRAMMAR || []).find(x => x.id === u.gram), nEx = ((window.GRAMMAR_EX || {})[u.gram] || []).length, gp = gexPct(u.gram);
-  const part = (k, ico, name) => { const cs = routeCards(u, k), seen = cs.filter(c => c.history.length).length, lr = cs.filter(c => c.status === LEARNED).length; return `
+  const part = (k, ico, name) => { const cs = routeCards(u, k); if (!cs.length) return ''; const seen = cs.filter(c => c.history.length).length, lr = cs.filter(c => c.status === LEARNED).length; return `
     <div class="card col" style="margin-top:12px">
       <div class="row between"><b>${ico} ${name}</b><span class="muted small">${cs.length} tarjetas</span></div>
       <div class="route-bar"><span style="width:${cs.length ? Math.round(100 * lr / cs.length) : 0}%"></span></div>
@@ -2045,7 +2048,7 @@ function routeUnitView(v, list, i, back) {
     </div>`; };
   v.innerHTML = `<div class="row between" style="margin-bottom:8px">${back}<span class="chip lvl lvl-${u.lvl}">${u.lvl}</span><span class="muted small">Unidad ${i + 1} de ${list.length}</span></div>
     <div class="card col" style="align-items:center;text-align:center"><div style="font-size:2.4rem">${u.ico}</div><b style="font-size:1.3rem">${esc(u.title)}</b>
-      ${st.passed ? '<div class="small">✅ Unidad superada</div>' : open ? '<div class="muted small">Practica las tarjetas, haz la gramática y termina con el repaso.</div>' : '<div class="small">🔒 Bloqueada: supera el repaso de la unidad anterior, o haz el de esta para saltarla.</div>'}</div>
+      ${st.passed ? '<div class="small">✅ Unidad superada</div>' : routeDone(u) ? '<div class="small">✅ Ya tienes aprendido al menos el 80 % de esta unidad</div>' : open ? '<div class="muted small">Practica las tarjetas, haz la gramática y termina con el repaso.</div>' : '<div class="small">🔒 Bloqueada: supera el repaso de la unidad anterior, o haz el de esta para saltarla.</div>'}</div>
     ${part('v', '📚', 'Vocabulario')}
     ${part('p', '💬', 'Frases')}
     ${g ? `<div class="card col" style="margin-top:12px">
